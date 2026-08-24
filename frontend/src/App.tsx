@@ -137,7 +137,8 @@ export default function App() {
     }, 1200);
 
     try {
-      const response = await fetch('/api/plan', {
+      const apiBaseUrl = import.meta.env.VITE_API_URL || '';
+      const response = await fetch(`${apiBaseUrl}/api/plan`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
