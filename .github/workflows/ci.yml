@@ -55,9 +55,6 @@ jobs:
         pip install -r requirements.txt
         pip install pytest httpx
         
-    - name: Install Playwright Browsers
-      run: playwright install chromium
-      
     - name: Run PyTest
       run: pytest test_app.py
 
