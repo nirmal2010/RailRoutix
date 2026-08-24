@@ -83,9 +83,11 @@ class AgentPipeline:
         self.validate_inputs()
         
         print(f"\n--- Launching Browser Context ---")
+        import os
+        headless_mode = os.getenv("PLAYWRIGHT_HEADLESS", "true").lower() == "true"
         async with async_playwright() as p:
             browser = await p.chromium.launch(
-                headless=False,
+                headless=headless_mode,
                 args=["--disable-http2", "--disable-blink-features=AutomationControlled"]
             )
             context = await browser.new_context()
