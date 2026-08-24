@@ -144,10 +144,14 @@ class AgentPipeline:
                 
                 # Focus and type Train Name/Number React-Select input
                 train_input_selector = Selector.TRAIN_INPUT.value
+                print(f"Waiting for train input selector: {train_input_selector} ...")
                 await page.wait_for_selector(train_input_selector, timeout=15000)
+                print("Focusing train input...")
                 await page.focus(train_input_selector)
+                print(f"Typing train number '{init_train}'...")
                 await page.keyboard.type(init_train)
                 await page.wait_for_timeout(3000)
+                print("Pressing ArrowDown and Enter to select train...")
                 await page.keyboard.press("ArrowDown")
                 await page.wait_for_timeout(500)
                 await page.keyboard.press("Enter")
@@ -155,10 +159,14 @@ class AgentPipeline:
                 
                 # Focus and type Boarding Station React-Select input
                 station_input_selector = Selector.STATION_INPUT.value
+                print(f"Waiting for station input selector: {station_input_selector} ...")
                 await page.wait_for_selector(station_input_selector, timeout=15000)
+                print("Focusing station input...")
                 await page.focus(station_input_selector)
+                print(f"Typing station '{init_station}'...")
                 await page.keyboard.type(init_station)
                 await page.wait_for_timeout(3000)
+                print("Pressing ArrowDown and Enter to select station...")
                 await page.keyboard.press("ArrowDown")
                 await page.wait_for_timeout(500)
                 await page.keyboard.press("Enter")
@@ -166,10 +174,13 @@ class AgentPipeline:
                 
                 # Click Get Train Chart button
                 button_selector = Selector.GET_CHART_BUTTON.value
+                print(f"Clicking Get Train Chart button: {button_selector} ...")
                 await page.click(button_selector, force=True)
+                print("Waiting 8s for chart data to populate in DOM...")
                 await page.wait_for_timeout(8000)
                 
                 # Click SCHEDULE to activate schedule enquiry cookies/headers
+                print("Searching for SCHEDULE button in page buttons...")
                 class_buttons = await page.query_selector_all("button")
                 for btn in class_buttons:
                     text = (await btn.inner_text()).strip()
@@ -180,16 +191,29 @@ class AgentPipeline:
                         break
                 
                 # Press Escape to close schedule popup
+                print("Closing schedule popup via Escape key...")
                 await page.keyboard.press(Selector.KEY_ESCAPE.value)
                 await page.wait_for_timeout(1000)
-                print("Session initialized successfully!")
+                
+                # Debug active session cookies
+                cookies = await context.cookies()
+                cookie_names = [c["name"] for c in cookies]
+                print(f"Session initialized successfully! Active cookies: {cookie_names}")
                 
             except Exception as e:
                 print(f"Warning during session initialization: {str(e)}")
+                # Debug cookies even if initialization fails
+                try:
+                    cookies = await context.cookies()
+                    cookie_names = [c["name"] for c in cookies]
+                    print(f"Current session cookies: {cookie_names}")
+                except Exception:
+                    pass
                 print("Will attempt fetch requests anyway...")
             
             # Helper to execute fetch calls in the browser context
             async def browser_fetch(url, method="GET", payload=None):
+                print(f"[browser_fetch] Requesting URL: {url} (Method: {method})")
                 js_fetch = """
                 async ({ url, method, payload }) => {
                     try {
@@ -217,7 +241,14 @@ class AgentPipeline:
                     }
                 }
                 """
-                return await page.evaluate(js_fetch, {"url": url, "method": method, "payload": payload})
+                res = await page.evaluate(js_fetch, {"url": url, "method": method, "payload": payload})
+                if "error" in res or not res.get("ok"):
+                    print(f"[browser_fetch] Error: {res.get('error')} (Status: {res.get('status')})")
+                else:
+                    data = res.get("data")
+                    keys_summary = list(data.keys()) if isinstance(data, dict) else "non-dict response"
+                    print(f"[browser_fetch] Success! Received data summary: {keys_summary}")
+                return res
 
             for train in self.train_numbers:
                 print(f"\n==========================================")
