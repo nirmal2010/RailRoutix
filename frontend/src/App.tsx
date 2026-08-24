@@ -388,46 +388,47 @@ export default function App() {
                             {results.recommendations.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map((rec, idx) => {
                               const globalIndex = (currentPage - 1) * itemsPerPage + idx;
                               return (
-                              <tr
-                                key={globalIndex}
-                                className={`clickable-row ${selectedConnectionIndex === globalIndex ? 'selected-row' : ''}`}
-                                onClick={() => setSelectedConnectionIndex(globalIndex)}
-                              >
-                                <td>{globalIndex + 1}</td>
-                                <td>
-                                  <div style={{ fontWeight: 600 }}>{rec.train_number}</div>
-                                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                                    {results.trains[rec.train_number]?.train_name || 'SF EXP'}
-                                  </div>
-                                </td>
-                                <td>
-                                  {rec.segment_1.from} → {rec.segment_1.to}
-                                  <span style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.8rem', color: 'var(--primary)', marginLeft: '0.35rem' }}>
-                                    ({rec.segment_1.class})
-                                  </span>
-                                </td>
-                                <td>
-                                  {rec.segment_2 ? (
-                                    <>
-                                      {rec.segment_2.from} → {rec.segment_2.to}
-                                      <span style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.8rem', color: 'var(--primary)', marginLeft: '0.35rem' }}>
-                                        ({rec.segment_2.class})
-                                      </span>
-                                    </>
-                                  ) : (
-                                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Direct Transit</span>
-                                  )}
-                                </td>
-                                <td>{rec.gap_duration_minutes} min</td>
-                                <td>{rec.intermediate_station_count} stops</td>
-                                <td>{rec.segment_2 ? `${rec.segment_1.vacancy} + ${rec.segment_2.vacancy}` : `${rec.segment_1.vacancy}`}</td>
-                                <td>
-                                  <span className={getBadgeClass(rec.classification)}>
-                                    {rec.classification}
-                                  </span>
-                                </td>
-                              </tr>
-                            )})}
+                                <tr
+                                  key={globalIndex}
+                                  className={`clickable-row ${selectedConnectionIndex === globalIndex ? 'selected-row' : ''}`}
+                                  onClick={() => setSelectedConnectionIndex(globalIndex)}
+                                >
+                                  <td>{globalIndex + 1}</td>
+                                  <td>
+                                    <div style={{ fontWeight: 600 }}>{rec.train_number}</div>
+                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                      {results.trains[rec.train_number]?.train_name || 'SF EXP'}
+                                    </div>
+                                  </td>
+                                  <td>
+                                    {rec.segment_1.from} → {rec.segment_1.to}
+                                    <span style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.8rem', color: 'var(--primary)', marginLeft: '0.35rem' }}>
+                                      ({rec.segment_1.class})
+                                    </span>
+                                  </td>
+                                  <td>
+                                    {rec.segment_2 ? (
+                                      <>
+                                        {rec.segment_2.from} → {rec.segment_2.to}
+                                        <span style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.8rem', color: 'var(--primary)', marginLeft: '0.35rem' }}>
+                                          ({rec.segment_2.class})
+                                        </span>
+                                      </>
+                                    ) : (
+                                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Direct Transit</span>
+                                    )}
+                                  </td>
+                                  <td>{rec.gap_duration_minutes} min</td>
+                                  <td>{rec.intermediate_station_count} stops</td>
+                                  <td>{rec.segment_2 ? `${rec.segment_1.vacancy} + ${rec.segment_2.vacancy}` : `${rec.segment_1.vacancy}`}</td>
+                                  <td>
+                                    <span className={getBadgeClass(rec.classification)}>
+                                      {rec.classification}
+                                    </span>
+                                  </td>
+                                </tr>
+                              )
+                            })}
                           </tbody>
                         </table>
                       </div>
@@ -474,7 +475,6 @@ export default function App() {
 
                         const s1_from_time = trainData?.route.find(s => s.station_code === rec.segment_1.from)?.departureTime || '--';
                         const s1_to_time = trainData?.route.find(s => s.station_code === rec.segment_1.to)?.arrivalTime || '--';
-                        const s2_from_time = rec.segment_2 ? (trainData?.route.find(s => s.station_code === rec.segment_2.from)?.departureTime || '--') : '--';
                         const s2_to_time = rec.segment_2 ? (trainData?.route.find(s => s.station_code === rec.segment_2.to)?.arrivalTime || '--') : '--';
 
                         return (
