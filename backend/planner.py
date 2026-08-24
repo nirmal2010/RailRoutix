@@ -90,7 +90,10 @@ class AgentPipeline:
                 headless=headless_mode,
                 args=["--disable-http2", "--disable-blink-features=AutomationControlled"]
             )
-            context = await browser.new_context()
+            context = await browser.new_context(
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+                viewport={"width": 1280, "height": 720}
+            )
             page = await context.new_page()
             
             # Navigate to the origin to avoid CORS errors when calling fetch in evaluate()
@@ -99,12 +102,20 @@ class AgentPipeline:
             for attempt in range(1, 3):
                 try:
                     print(f"Navigation attempt {attempt}...")
-                    await page.goto(IRCTCUrl.CHARTS_PORTAL.value, wait_until="load", timeout=30000)
-                    await page.wait_for_timeout(5000)
+                    # Using domcontentloaded is much faster and doesn't get blocked by slow assets
+                    await page.goto(IRCTCUrl.CHARTS_PORTAL.value, wait_until="domcontentloaded", timeout=20000)
                     navigation_success = True
                     break
                 except Exception as e:
                     print(f"Navigation attempt {attempt} failed: {str(e)}")
+                    # Check if the input selector is already visible despite the timeout/error
+                    try:
+                        await page.wait_for_selector(Selector.TRAIN_INPUT.value, timeout=2000)
+                        print("Input selector is visible. Proceeding despite page load warning.")
+                        navigation_success = True
+                        break
+                    except Exception:
+                        pass
                     if attempt == 2:
                         break
                     await page.wait_for_timeout(3000)
