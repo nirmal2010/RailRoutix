@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+backend/venv/
+env/
+.env
+
+# Data Dumps & Scraping Artifacts
+raw_vacancies_*.json
+erail_dom.html
+scratchpad_*.md
+*.log
+
+# Mac/OS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# IDEs
+.vscode/
+.idea/
+
+# Frontend (if built at root)
+node_modules/
+dist/
+dist-ssr/
+*.local

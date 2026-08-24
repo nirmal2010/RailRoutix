@@ -1,0 +1,101 @@
+import sys
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+from typing import Optional, List
+
+# Add current path to import planner
+sys.path.append(".")
+from planner import AgentPipeline, TrainDiscoveryAgent
+
+app = FastAPI(title="Railway Journey Planner API", version="1.0.0")
+
+# Enable CORS for frontend development
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+class PlanRequest(BaseModel):
+    boarding: str = Field(..., example="CBE")
+    destination: str = Field(..., example="MAS")
+    date: str = Field(..., example="2026-08-23")
+    preferred_class: Optional[str] = Field(None, example="3A")
+
+@app.post("/api/plan")
+async def plan_journey(req: PlanRequest):
+    # Fetch trains dynamically via TrainDiscoveryAgent
+    trains = TrainDiscoveryAgent.fetch_trains(req.boarding, req.destination)
+    if not trains:
+        raise HTTPException(status_code=404, detail=f"No trains found between {req.boarding} and {req.destination}")
+    
+    try:
+        pipeline = AgentPipeline(
+            train_numbers=trains,
+            boarding=req.boarding,
+            destination=req.destination,
+            date=req.date,
+            preferred_class=req.preferred_class
+        )
+        
+        # Run the sequential agents pipeline
+        await pipeline.run()
+        
+        # Compile global recommendations and exclusions
+        all_recs = []
+        exclusions = []
+        class_rank = {"DIRECT": 4, "EXCELLENT": 3, "GOOD": 2, "ACCEPTABLE": 1}
+        
+        for train_no, store in pipeline.data_store.items():
+            if store["status"] != "SUCCESS":
+                exclusions.append({
+                    "train_number": train_no,
+                    "train_name": store["train_name"] or "Unknown",
+                    "reason": store["status"]
+                })
+                continue
+                
+            combs = store["combinations"]
+            for c in combs:
+                all_recs.append(c)
+                
+            if not combs:
+                exclusions.append({
+                    "train_number": train_no,
+                    "train_name": store["train_name"],
+                    "reason": "NO_PRACTICAL_COMBINATIONS_FOUND"
+                })
+        
+        # Globally rank recommendations
+        all_recs.sort(key=lambda x: (
+            -class_rank.get(x["classification"], 0),
+            x["gap_duration_minutes"],
+            -x["score"],
+            -(x["segment_1"]["vacancy"] + (x["segment_2"]["vacancy"] if x["segment_2"] is not None else 0)),
+            x["intermediate_station_count"]
+        ))
+        
+        return {
+            "boarding": pipeline.boarding,
+            "destination": pipeline.destination,
+            "date": pipeline.date,
+            "trains": pipeline.data_store,
+            "recommendations": all_recs,
+            "exclusions": exclusions
+        }
+        
+    except ValueError as val_err:
+        raise HTTPException(status_code=400, detail=str(val_err))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "service": "Railway Journey Planner"}
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=True)
