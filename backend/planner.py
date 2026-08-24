@@ -83,9 +83,10 @@ class AgentPipeline:
         
         print(f"\n--- Initializing curl_cffi HTTP Session ---")
         from curl_cffi.requests import AsyncSession
+        from curl_cffi import CurlHttpVersion
         import time
 
-        async with AsyncSession(impersonate="chrome120") as session:
+        async with AsyncSession(impersonate="chrome120", http_version=CurlHttpVersion.V1_1) as session:
             # Helper to execute fetch calls directly via HTTP
             async def browser_fetch(url, method="GET", payload=None):
                 print(f"[browser_fetch] Requesting URL: {url} (Method: {method})")
