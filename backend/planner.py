@@ -4,7 +4,6 @@ import sys
 import requests
 from datetime import datetime
 from enum import Enum
-from playwright.async_api import async_playwright
 
 class IRCTCUrl(str, Enum):
     CHARTS_PORTAL = "https://www.irctc.co.in/online-charts/"
@@ -82,173 +81,43 @@ class AgentPipeline:
         print(f"--- Agent 1: Input Validation ---")
         self.validate_inputs()
         
-        print(f"\n--- Launching Browser Context ---")
-        import os
-        headless_mode = os.getenv("PLAYWRIGHT_HEADLESS", "true").lower() == "true"
-        async with async_playwright() as p:
-            browser = await p.chromium.launch(
-                headless=headless_mode,
-                args=["--disable-http2", "--disable-blink-features=AutomationControlled"]
-            )
-            context = await browser.new_context(
-                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-                viewport={"width": 1280, "height": 720}
-            )
-            page = await context.new_page()
-            
-            # Navigate to the origin to avoid CORS errors when calling fetch in evaluate()
-            print(f"Navigating to origin {IRCTCUrl.CHARTS_PORTAL.value} ...")
-            navigation_success = False
-            for attempt in range(1, 3):
-                try:
-                    print(f"Navigation attempt {attempt}...")
-                    # Using domcontentloaded is much faster and doesn't get blocked by slow assets
-                    await page.goto(IRCTCUrl.CHARTS_PORTAL.value, wait_until="domcontentloaded", timeout=20000)
-                    navigation_success = True
-                    break
-                except Exception as e:
-                    print(f"Navigation attempt {attempt} failed: {str(e)}")
-                    # Check if the input selector is already visible despite the timeout/error
-                    try:
-                        await page.wait_for_selector(Selector.TRAIN_INPUT.value, timeout=2000)
-                        print("Input selector is visible. Proceeding despite page load warning.")
-                        navigation_success = True
-                        break
-                    except Exception:
-                        pass
-                    if attempt == 2:
-                        break
-                    await page.wait_for_timeout(3000)
-            
-            if not navigation_success:
-                print("Error: IRCTC Online Charts portal navigation timed out completely. Marking source as unavailable.")
-                for train in self.train_numbers:
-                    self.data_store[train] = {
-                        "train_number": train,
-                        "train_name": "",
-                        "route": [],
-                        "availability": [],
-                        "combinations": [],
-                        "best_combination": None,
-                        "status": "IRCTC_SOURCE_UNAVAILABLE"
-                    }
-                await browser.close()
-                return
-            
-            # --- Session Initialization via visual interaction ---
-            print("Initializing session by performing one visual search...")
-            try:
-                # Use 22640 and ALLP for initialization as we know they are prepared
-                init_train = "22640"
-                init_station = "ALLP"
-                
-                # Focus and type Train Name/Number React-Select input
-                train_input_selector = Selector.TRAIN_INPUT.value
-                print(f"Waiting for train input selector: {train_input_selector} ...")
-                await page.wait_for_selector(train_input_selector, timeout=15000)
-                print("Focusing train input...")
-                await page.focus(train_input_selector)
-                print(f"Typing train number '{init_train}'...")
-                await page.keyboard.type(init_train)
-                await page.wait_for_timeout(3000)
-                print("Pressing ArrowDown and Enter to select train...")
-                await page.keyboard.press("ArrowDown")
-                await page.wait_for_timeout(500)
-                await page.keyboard.press("Enter")
-                await page.wait_for_timeout(3000)
-                
-                # Focus and type Boarding Station React-Select input
-                station_input_selector = Selector.STATION_INPUT.value
-                print(f"Waiting for station input selector: {station_input_selector} ...")
-                await page.wait_for_selector(station_input_selector, timeout=15000)
-                print("Focusing station input...")
-                await page.focus(station_input_selector)
-                print(f"Typing station '{init_station}'...")
-                await page.keyboard.type(init_station)
-                await page.wait_for_timeout(3000)
-                print("Pressing ArrowDown and Enter to select station...")
-                await page.keyboard.press("ArrowDown")
-                await page.wait_for_timeout(500)
-                await page.keyboard.press("Enter")
-                await page.wait_for_timeout(2000)
-                
-                # Click Get Train Chart button
-                button_selector = Selector.GET_CHART_BUTTON.value
-                print(f"Clicking Get Train Chart button: {button_selector} ...")
-                await page.click(button_selector, force=True)
-                print("Waiting 8s for chart data to populate in DOM...")
-                await page.wait_for_timeout(8000)
-                
-                # Click SCHEDULE to activate schedule enquiry cookies/headers
-                print("Searching for SCHEDULE button in page buttons...")
-                class_buttons = await page.query_selector_all("button")
-                for btn in class_buttons:
-                    text = (await btn.inner_text()).strip()
-                    if Selector.SCHEDULE_TEXT.value in text:
-                        print("Clicking SCHEDULE button in UI to activate cookies...")
-                        await btn.click(force=True)
-                        await page.wait_for_timeout(4000)
-                        break
-                
-                # Press Escape to close schedule popup
-                print("Closing schedule popup via Escape key...")
-                await page.keyboard.press(Selector.KEY_ESCAPE.value)
-                await page.wait_for_timeout(1000)
-                
-                # Debug active session cookies
-                cookies = await context.cookies()
-                cookie_names = [c["name"] for c in cookies]
-                print(f"Session initialized successfully! Active cookies: {cookie_names}")
-                
-            except Exception as e:
-                print(f"Warning during session initialization: {str(e)}")
-                # Debug cookies even if initialization fails
-                try:
-                    cookies = await context.cookies()
-                    cookie_names = [c["name"] for c in cookies]
-                    print(f"Current session cookies: {cookie_names}")
-                except Exception:
-                    pass
-                print("Will attempt fetch requests anyway...")
-            
-            # Helper to execute fetch calls in the browser context
+        print(f"\n--- Initializing curl_cffi HTTP Session ---")
+        from curl_cffi.requests import AsyncSession
+        import time
+
+        async with AsyncSession(impersonate="chrome120") as session:
+            # Helper to execute fetch calls directly via HTTP
             async def browser_fetch(url, method="GET", payload=None):
                 print(f"[browser_fetch] Requesting URL: {url} (Method: {method})")
-                js_fetch = """
-                async ({ url, method, payload }) => {
-                    try {
-                        const options = {
-                            method: method,
-                            headers: {
-                                'content-type': 'application/json',
-                                'accept': 'application/json'
-                            }
-                        };
-                        if (url.includes('trnscheduleenquiry')) {
-                            options.headers['greq'] = new Date().getTime().toString();
-                            options.headers['bmirak'] = 'webbm';
-                        }
-                        if (payload) {
-                            options.body = JSON.stringify(payload);
-                        }
-                        const response = await fetch(url, options);
-                        if (!response.ok) {
-                            return { error: `HTTP ${response.status}`, status: response.status };
-                        }
-                        return { ok: true, data: await response.json() };
-                    } catch (err) {
-                        return { error: err.toString() };
-                    }
+                
+                headers = {
+                    "accept": "application/json",
+                    "content-type": "application/json",
+                    "origin": "https://www.irctc.co.in",
+                    "referer": "https://www.irctc.co.in/online-charts/"
                 }
-                """
-                res = await page.evaluate(js_fetch, {"url": url, "method": method, "payload": payload})
-                if "error" in res or not res.get("ok"):
-                    print(f"[browser_fetch] Error: {res.get('error')} (Status: {res.get('status')})")
-                else:
-                    data = res.get("data")
+                
+                if "trnscheduleenquiry" in url:
+                    headers["greq"] = str(int(time.time() * 1000))
+                    headers["bmirak"] = "webbm"
+                    
+                try:
+                    if method == "POST":
+                        r = await session.post(url, json=payload, headers=headers, timeout=20)
+                    else:
+                        r = await session.get(url, headers=headers, timeout=20)
+                        
+                    if r.status_code != 200:
+                        print(f"[browser_fetch] Error: HTTP {r.status_code}")
+                        return {"error": f"HTTP {r.status_code}", "status": r.status_code}
+                        
+                    data = r.json()
                     keys_summary = list(data.keys()) if isinstance(data, dict) else "non-dict response"
                     print(f"[browser_fetch] Success! Received data summary: {keys_summary}")
-                return res
+                    return {"ok": True, "data": data}
+                except Exception as err:
+                    print(f"[browser_fetch] Error: {err}")
+                    return {"error": str(err)}
 
             for train in self.train_numbers:
                 print(f"\n==========================================")
@@ -636,7 +505,7 @@ class AgentPipeline:
                 else:
                     print("No practical combinations found.")
                     
-            await browser.close()
+            # Browser session automatically closed by AsyncSession context manager
             
         print(f"\n--- Agent 10: Final Report Generation ---")
         self.generate_report()

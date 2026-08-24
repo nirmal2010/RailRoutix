@@ -10,17 +10,6 @@ from planner import AgentPipeline, TrainDiscoveryAgent
 
 app = FastAPI(title="Railway Journey Planner API", version="1.0.0")
 
-@app.on_event("startup")
-async def startup_event():
-    import subprocess
-    import sys
-    print("Checking and installing Playwright Chromium browser...")
-    try:
-        subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=True)
-        print("Playwright check/installation complete.")
-    except Exception as e:
-        print(f"Failed to check/install Playwright browser: {e}")
-
 # Enable CORS for frontend development
 app.add_middleware(
     CORSMiddleware,
