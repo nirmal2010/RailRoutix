@@ -94,11 +94,12 @@ class AgentPipeline:
 
         async with AsyncSession(
             impersonate="chrome120", 
-            http_version=CurlHttpVersion.V1_1,
-            proxies=proxies
+            http_version=CurlHttpVersion.V1_1
         ) as session:
             # Helper to execute fetch calls directly via HTTP
             async def browser_fetch(url, method="GET", payload=None):
+                if proxy_url:
+                    url = url.replace("https://www.irctc.co.in", proxy_url)
                 print(f"[browser_fetch] Requesting URL: {url} (Method: {method})")
                 
                 headers = {
