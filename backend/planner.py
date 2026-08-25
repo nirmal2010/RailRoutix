@@ -85,8 +85,18 @@ class AgentPipeline:
         from curl_cffi.requests import AsyncSession
         from curl_cffi import CurlHttpVersion
         import time
+        import os
 
-        async with AsyncSession(impersonate="chrome120", http_version=CurlHttpVersion.V1_1) as session:
+        proxy_url = os.getenv("PROXY_URL")
+        proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
+        if proxy_url:
+            print("Using outgoing proxy configuration...")
+
+        async with AsyncSession(
+            impersonate="chrome120", 
+            http_version=CurlHttpVersion.V1_1,
+            proxies=proxies
+        ) as session:
             # Helper to execute fetch calls directly via HTTP
             async def browser_fetch(url, method="GET", payload=None):
                 print(f"[browser_fetch] Requesting URL: {url} (Method: {method})")
