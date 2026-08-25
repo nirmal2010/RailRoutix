@@ -1,0 +1,13 @@
+{
+  "functions": {
+    "app.py": {
+      "maxDuration": 300
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "app.py"
+    }
+  ]
+}
