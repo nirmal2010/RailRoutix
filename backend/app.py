@@ -30,6 +30,7 @@ class AlternativeStationsRequest(BaseModel):
     destination: str = Field(..., example="MAS")
     train_schedule: Optional[Any] = Field(None, example="JSON or string schedule text")
     date: Optional[str] = Field(None, example="2026-08-23")
+    preferred_class: Optional[str] = Field(None, example="3A")
 
 from typing import Any
 

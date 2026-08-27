@@ -95,6 +95,7 @@ export default function App() {
   const [quotaBoarding, setQuotaBoarding] = useState('CBE');
   const [quotaDestination, setQuotaDestination] = useState('MAS');
   const [quotaDate, setQuotaDate] = useState(() => getLocalDateStr(0));
+  const [quotaClass, setQuotaClass] = useState('');
   const [quotaSchedule, setQuotaSchedule] = useState('');
   const [quotaLoading, setQuotaLoading] = useState(false);
   const [quotaError, setQuotaError] = useState<string | null>(null);
@@ -128,7 +129,8 @@ export default function App() {
           current_boarding: quotaBoarding,
           destination: quotaDestination,
           train_schedule: parsedSchedule || null,
-          date: quotaDate
+          date: quotaDate,
+          preferred_class: quotaClass || null
         })
       });
 
@@ -793,6 +795,22 @@ export default function App() {
                   required
                 />
               </div>
+              <div className="form-group">
+                <label>Preferred Compartment (Class)</label>
+                <select
+                  className="form-input"
+                  value={quotaClass}
+                  onChange={(e) => setQuotaClass(e.target.value)}
+                >
+                  <option value="">-- All Classes --</option>
+                  <option value="3A">AC 3 Tier (3A)</option>
+                  <option value="2A">AC 2 Tier (2A)</option>
+                  <option value="1A">AC First Class (1A)</option>
+                  <option value="CC">AC Chair Car (CC)</option>
+                  <option value="SL">Sleeper (SL)</option>
+                  <option value="2S">Second Sitting (2S)</option>
+                </select>
+              </div>
               <button type="submit" className="btn-primary" disabled={quotaLoading}>
                 {quotaLoading ? 'Analyzing Routes...' : 'Check Alternative Quota Options'}
               </button>
@@ -860,9 +878,9 @@ export default function App() {
                     <table>
                       <thead>
                         <tr>
-                          <th>Service</th>
-                          <th>Primary Segment</th>
-                          <th>Secondary Segment</th>
+                          <th>Service & Compartment</th>
+                          <th>Ticket 1 (Booking & Boarding)</th>
+                          <th>Ticket 2 (Booking & Boarding)</th>
                           <th>Break Station & Halt</th>
                           <th>Schedule</th>
                           <th>Option Type</th>
@@ -878,26 +896,42 @@ export default function App() {
                                 <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                                   {opt.train_name}
                                 </div>
+                                <div style={{ fontSize: '0.75rem', color: 'var(--primary)', marginTop: '0.2rem', fontWeight: 600 }}>
+                                  Class: {quotaClass || 'Any Class'}
+                                </div>
                               </td>
                               <td>
-                                {opt.segment_1.from} &rarr; {opt.segment_1.to}
-                                {opt.segment_1.boarding && (
-                                  <div style={{ fontSize: '0.75rem', color: 'var(--primary)', marginTop: '0.15rem', fontWeight: 600 }}>
-                                    (Board at {opt.segment_1.boarding})
-                                  </div>
-                                )}
+                                <div style={{ fontSize: '0.85rem' }}>
+                                  Booking Station: <strong style={{ color: 'var(--text-primary)' }}>{opt.segment_1.from}</strong>
+                                </div>
+                                <div style={{ fontSize: '0.85rem', marginTop: '0.15rem' }}>
+                                  Boarding Station: <strong style={{ color: 'var(--good)' }}>{opt.segment_1.boarding || opt.segment_1.from}</strong>
+                                </div>
+                                <div style={{ fontSize: '0.85rem', marginTop: '0.15rem', color: 'var(--text-secondary)' }}>
+                                  To Destination: {opt.segment_1.to}
+                                </div>
                               </td>
                               <td>
                                 {isSplit ? (
-                                  `${opt.segment_2.from} → ${opt.segment_2.to}`
+                                  <div>
+                                    <div style={{ fontSize: '0.85rem' }}>
+                                      Booking Station: <strong style={{ color: 'var(--text-primary)' }}>{opt.segment_2.from}</strong>
+                                    </div>
+                                    <div style={{ fontSize: '0.85rem', marginTop: '0.15rem' }}>
+                                      Boarding Station: <strong style={{ color: 'var(--good)' }}>{opt.segment_2.from}</strong>
+                                    </div>
+                                    <div style={{ fontSize: '0.85rem', marginTop: '0.15rem', color: 'var(--text-secondary)' }}>
+                                      To Destination: {opt.segment_2.to}
+                                    </div>
+                                  </div>
                                 ) : (
-                                  <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Direct Ticket</span>
+                                  <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Direct ride (no second ticket)</span>
                                 )}
                               </td>
                               <td>
                                 {isSplit ? (
                                   <div>
-                                    <div style={{ fontWeight: 600, color: 'var(--good)' }}>{opt.break_station}</div>
+                                    <div style={{ fontWeight: 600, color: 'var(--excellent)' }}>{opt.break_station}</div>
                                     <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                                       {opt.break_duration} min halt
                                     </div>
