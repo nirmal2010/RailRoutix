@@ -47,7 +47,8 @@ async def get_alternative_stations(req: AlternativeStationsRequest):
             if not req.date:
                 raise HTTPException(status_code=400, detail="Date is required when train_schedule is not provided.")
             
-            trains = TrainDiscoveryAgent.fetch_trains(req.current_boarding, req.destination)
+            trains_map = TrainDiscoveryAgent.fetch_trains_detail(req.current_boarding, req.destination)
+            trains = list(trains_map.keys())
             if not trains:
                 return {
                     "type": "multiple",
@@ -65,7 +66,9 @@ async def get_alternative_stations(req: AlternativeStationsRequest):
             all_options = []
             for train, store in pipeline.data_store.items():
                 if store["status"] == "SUCCESS" and store["route"]:
-                    opts = build_alternative_options(req.current_boarding, req.destination, store["route"], train, store["train_name"])
+                    cls_list = trains_map.get(train, {}).get("classes", None)
+                    tr_name = trains_map.get(train, {}).get("train_name", store["train_name"])
+                    opts = build_alternative_options(req.current_boarding, req.destination, store["route"], train, tr_name, cls_list)
                     all_options.extend(opts)
             return {
                 "type": "multiple",

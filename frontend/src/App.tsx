@@ -100,6 +100,7 @@ export default function App() {
   const [quotaLoading, setQuotaLoading] = useState(false);
   const [quotaError, setQuotaError] = useState<string | null>(null);
   const [quotaResults, setQuotaResults] = useState<any | null>(null);
+  const [quotaSort, setQuotaSort] = useState<'default' | 'dep_asc' | 'dep_desc'>('default');
   const [copied, setCopied] = useState(false);
 
   const logContainerRef = useRef<HTMLDivElement>(null);
@@ -854,112 +855,154 @@ export default function App() {
                       Boarding Point: **{quotaBoarding}** | Destination: **{quotaDestination}** | Date: **{quotaDate}**
                     </p>
                   </div>
-                  <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <label style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Sort Departure:</label>
+                      <select
+                        className="form-input"
+                        style={{ width: 'auto', padding: '0.25rem 1.75rem 0.25rem 0.5rem', fontSize: '0.85rem', marginBottom: 0, height: '34px' }}
+                        value={quotaSort}
+                        onChange={(e) => setQuotaSort(e.target.value as any)}
+                      >
+                        <option value="default">Default</option>
+                        <option value="dep_asc">Earliest First</option>
+                        <option value="dep_desc">Latest First</option>
+                      </select>
+                    </div>
                     <button
                       onClick={() => {
-                        navigator.clipboard.writeText(JSON.stringify(quotaResults.options));
+                        const getSortedOptions = () => {
+                          if (!quotaResults || !quotaResults.options) return [];
+                          const opts = [...quotaResults.options];
+                          if (quotaSort === 'dep_asc') {
+                            return opts.sort((a, b) => a.segment_1.departure_time.localeCompare(b.segment_1.departure_time));
+                          } else if (quotaSort === 'dep_desc') {
+                            return opts.sort((a, b) => b.segment_1.departure_time.localeCompare(a.segment_1.departure_time));
+                          }
+                          return opts;
+                        };
+                        navigator.clipboard.writeText(JSON.stringify(getSortedOptions()));
                         setCopied(true);
                         setTimeout(() => setCopied(false), 2000);
                       }}
                       className="pagination-btn"
-                      style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}
+                      style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem', height: '34px' }}
                     >
                       {copied ? '✅ Copied!' : '📋 Copy JSON'}
                     </button>
                   </div>
                 </div>
 
-                {quotaResults.options.length === 0 ? (
-                  <div style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                    <p>No alternative quota extension or split options found for this journey segment.</p>
-                  </div>
-                ) : (
-                  <div className="table-wrapper">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Service & Compartment</th>
-                          <th>Ticket 1 (Booking & Boarding)</th>
-                          <th>Ticket 2 (Booking & Boarding)</th>
-                          <th>Break Station & Halt</th>
-                          <th>Schedule</th>
-                          <th>Option Type</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {quotaResults.options.map((opt: any, idx: number) => {
-                          const isSplit = opt.type === 'FORWARD_SPLIT';
-                          return (
-                            <tr key={idx}>
-                              <td>
-                                <div style={{ fontWeight: 600 }}>{opt.train_number}</div>
-                                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                                  {opt.train_name}
-                                </div>
-                                <div style={{ fontSize: '0.75rem', color: 'var(--primary)', marginTop: '0.2rem', fontWeight: 600 }}>
-                                  Class: {quotaClass || 'Any Class'}
-                                </div>
-                              </td>
-                              <td>
-                                <div style={{ fontSize: '0.85rem' }}>
-                                  Booking Station: <strong style={{ color: 'var(--text-primary)' }}>{opt.segment_1.from}</strong>
-                                </div>
-                                <div style={{ fontSize: '0.85rem', marginTop: '0.15rem' }}>
-                                  Boarding Station: <strong style={{ color: 'var(--good)' }}>{opt.segment_1.boarding || opt.segment_1.from}</strong>
-                                </div>
-                                <div style={{ fontSize: '0.85rem', marginTop: '0.15rem', color: 'var(--text-secondary)' }}>
-                                  To Destination: {opt.segment_1.to}
-                                </div>
-                              </td>
-                              <td>
-                                {isSplit ? (
-                                  <div>
-                                    <div style={{ fontSize: '0.85rem' }}>
-                                      Booking Station: <strong style={{ color: 'var(--text-primary)' }}>{opt.segment_2.from}</strong>
-                                    </div>
-                                    <div style={{ fontSize: '0.85rem', marginTop: '0.15rem' }}>
-                                      Boarding Station: <strong style={{ color: 'var(--good)' }}>{opt.segment_2.from}</strong>
-                                    </div>
-                                    <div style={{ fontSize: '0.85rem', marginTop: '0.15rem', color: 'var(--text-secondary)' }}>
-                                      To Destination: {opt.segment_2.to}
-                                    </div>
+                {(() => {
+                  const getSortedOptions = () => {
+                    if (!quotaResults || !quotaResults.options) return [];
+                    const opts = [...quotaResults.options];
+                    if (quotaSort === 'dep_asc') {
+                      return opts.sort((a, b) => a.segment_1.departure_time.localeCompare(b.segment_1.departure_time));
+                    } else if (quotaSort === 'dep_desc') {
+                      return opts.sort((a, b) => b.segment_1.departure_time.localeCompare(a.segment_1.departure_time));
+                    }
+                    return opts;
+                  };
+                  const sortedOptions = getSortedOptions();
+
+                  return sortedOptions.length === 0 ? (
+                    <div style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                      <p>No alternative quota extension or split options found for this journey segment.</p>
+                    </div>
+                  ) : (
+                    <div className="table-wrapper">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Service & Compartment</th>
+                            <th>Ticket 1 (Booking & Boarding)</th>
+                            <th>Ticket 2 (Booking & Boarding)</th>
+                            <th>Break Station & Halt</th>
+                            <th>Schedule</th>
+                            <th>Option Type</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {sortedOptions.map((opt: any, idx: number) => {
+                            const isSplit = opt.type === 'FORWARD_SPLIT';
+                            return (
+                              <tr key={idx}>
+                                <td>
+                                  <div style={{ fontWeight: 600 }}>{opt.train_number}</div>
+                                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                    {opt.train_name}
                                   </div>
-                                ) : (
-                                  <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Direct ride (no second ticket)</span>
-                                )}
-                              </td>
-                              <td>
-                                {isSplit ? (
-                                  <div>
-                                    <div style={{ fontWeight: 600, color: 'var(--excellent)' }}>{opt.break_station}</div>
-                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                                      {opt.break_duration} min halt
-                                    </div>
+                                  <div style={{ fontSize: '0.75rem', color: 'var(--primary)', marginTop: '0.2rem', fontWeight: 600 }}>
+                                    Preferred Class: {quotaClass || 'Any Class'}
                                   </div>
-                                ) : (
-                                  <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>None</span>
-                                )}
-                              </td>
-                              <td>
-                                <div style={{ fontSize: '0.85rem' }}>
-                                  Dep: <strong style={{ color: 'var(--text-primary)' }}>{opt.segment_1.departure_time}</strong>
-                                </div>
-                                <div style={{ fontSize: '0.85rem', marginTop: '0.15rem' }}>
-                                  Arr: <strong style={{ color: 'var(--text-primary)' }}>{isSplit ? opt.segment_2.arrival_time : opt.segment_1.arrival_time}</strong>
-                                </div>
-                              </td>
-                              <td>
-                                <span className={`badge ${isSplit ? 'acceptable' : 'excellent'}`}>
-                                  {isSplit ? 'FORWARD SPLIT' : 'BACKWARD EXTENSION'}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                                  {opt.classes && opt.classes.length > 0 && (
+                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '0.2rem', maxWidth: '160px', whiteSpace: 'normal', lineHeight: 1.3 }}>
+                                      Available Classes: <strong style={{ color: 'var(--text-primary)' }}>{opt.classes.join(', ')}</strong>
+                                    </div>
+                                  )}
+                                </td>
+                                <td>
+                                  <div style={{ fontSize: '0.85rem' }}>
+                                    Booking Station: <strong style={{ color: 'var(--text-primary)' }}>{opt.segment_1.from}</strong>
+                                  </div>
+                                  <div style={{ fontSize: '0.85rem', marginTop: '0.15rem' }}>
+                                    Boarding Station: <strong style={{ color: 'var(--good)' }}>{opt.segment_1.boarding || opt.segment_1.from}</strong>
+                                  </div>
+                                  <div style={{ fontSize: '0.85rem', marginTop: '0.15rem', color: 'var(--text-secondary)' }}>
+                                    To Destination: {opt.segment_1.to}
+                                  </div>
+                                </td>
+                                <td>
+                                  {isSplit ? (
+                                    <div>
+                                      <div style={{ fontSize: '0.85rem' }}>
+                                        Booking Station: <strong style={{ color: 'var(--text-primary)' }}>{opt.segment_2.from}</strong>
+                                      </div>
+                                      <div style={{ fontSize: '0.85rem', marginTop: '0.15rem' }}>
+                                        Boarding Station: <strong style={{ color: 'var(--good)' }}>{opt.segment_2.from}</strong>
+                                      </div>
+                                      <div style={{ fontSize: '0.85rem', marginTop: '0.15rem', color: 'var(--text-secondary)' }}>
+                                        To Destination: {opt.segment_2.to}
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Direct ride (no second ticket)</span>
+                                  )}
+                                </td>
+                                <td>
+                                  {isSplit ? (
+                                    <div>
+                                      <div style={{ fontWeight: 600, color: 'var(--excellent)' }}>{opt.break_station}</div>
+                                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                        {opt.break_duration} min halt
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>None</span>
+                                  )}
+                                </td>
+                                <td>
+                                  <div style={{ fontSize: '0.85rem' }}>
+                                    Dep: <strong style={{ color: 'var(--text-primary)' }}>{opt.segment_1.departure_time}</strong>
+                                  </div>
+                                  <div style={{ fontSize: '0.85rem', marginTop: '0.15rem' }}>
+                                    Arr: <strong style={{ color: 'var(--text-primary)' }}>{isSplit ? opt.segment_2.arrival_time : opt.segment_1.arrival_time}</strong>
+                                  </div>
+                                </td>
+                                <td>
+                                  <span className={`badge ${isSplit ? 'acceptable' : 'excellent'}`}>
+                                    {isSplit ? 'FORWARD SPLIT' : 'BACKWARD EXTENSION'}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()}
               </div>
             )}
           </div>

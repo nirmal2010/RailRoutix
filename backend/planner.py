@@ -66,6 +66,55 @@ class TrainDiscoveryAgent:
             print(f"Error fetching dynamic trains from eRail: {str(e)}")
             return []
 
+    @staticmethod
+    def fetch_trains_detail(from_station: str, to_station: str) -> dict:
+        url = "https://erail.in/rail/getTrains.aspx"
+        params = {
+            "Station_From": from_station.upper().strip(),
+            "Station_To": to_station.upper().strip(),
+            "DataSource": "0",
+            "Language": "0"
+        }
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "*/*",
+            "Referer": "https://erail.in/"
+        }
+        trains_map = {}
+        try:
+            response = requests.get(url, params=params, headers=headers, timeout=10)
+            if response.status_code != 200:
+                return {}
+            parts = response.text.split("^")
+            if len(parts) <= 1:
+                return {}
+                
+            for part in parts[1:]:
+                subparts = part.split("~")
+                if subparts:
+                    train_no = subparts[0].strip()
+                    if train_no.isdigit() and len(train_no) == 5:
+                        train_name = subparts[1].strip() if len(subparts) > 1 else ""
+                        
+                        classes = []
+                        for sub in subparts:
+                            if "|" in sub and (":::" in sub or "::" in sub):
+                                class_segments = sub.split("|")
+                                for seg in class_segments:
+                                    if ":" in seg:
+                                        cls_code = seg.split(":")[0].strip()
+                                        if cls_code and cls_code not in classes and len(cls_code) <= 3 and cls_code.isalnum():
+                                            classes.append(cls_code)
+                        
+                        trains_map[train_no] = {
+                            "train_name": train_name,
+                            "classes": classes
+                        }
+            return trains_map
+        except Exception as e:
+            print(f"Error in fetch_trains_detail: {e}")
+            return {}
+
 class AgentPipeline:
     def __init__(self, train_numbers, boarding, destination, date, preferred_class=None):
         self.train_numbers = train_numbers
@@ -998,12 +1047,15 @@ def extract_alternative_stations(current_boarding: str, destination: str, train_
             
     return result_codes
 
-def build_alternative_options(boarding: str, destination: str, route: list, train_no: str, train_name: str) -> list[dict]:
+def build_alternative_options(boarding: str, destination: str, route: list, train_no: str, train_name: str, classes: list[str] = None) -> list[dict]:
     import json
     
     boarding = boarding.upper().strip()
     destination = destination.upper().strip()
     
+    if classes is None:
+        classes = ["1A", "2A", "3A", "SL", "3E", "CC", "2S"]
+        
     parsed_route = []
     if isinstance(route, str):
         cleaned = route.strip()
@@ -1070,6 +1122,7 @@ def build_alternative_options(boarding: str, destination: str, route: list, trai
             options.append({
                 "train_number": train_no,
                 "train_name": train_name,
+                "classes": classes,
                 "type": "BACKWARD_EXTENSION",
                 "segment_1": {
                     "from": code,
@@ -1088,6 +1141,7 @@ def build_alternative_options(boarding: str, destination: str, route: list, trai
             options.append({
                 "train_number": train_no,
                 "train_name": train_name,
+                "classes": classes,
                 "type": "FORWARD_SPLIT",
                 "segment_1": {
                     "from": boarding,
