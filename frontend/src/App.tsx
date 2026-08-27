@@ -73,6 +73,9 @@ const getLocalDateStr = (offsetDays: number) => {
 };
 
 export default function App() {
+  const [mainTab, setMainTab] = useState<'optimizer' | 'quotaFinder'>('optimizer');
+
+  // Same-Train Optimizer state
   const [boarding, setBoarding] = useState('CBE');
   const [destination, setDestination] = useState('MAS');
   const [date, setDate] = useState(() => getLocalDateStr(0));
@@ -88,8 +91,79 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  // Alternative Quota Finder state
+  const [quotaBoarding, setQuotaBoarding] = useState('CBE');
+  const [quotaDestination, setQuotaDestination] = useState('MAS');
+  const [quotaDate, setQuotaDate] = useState(() => getLocalDateStr(0));
+  const [quotaSchedule, setQuotaSchedule] = useState(() => {
+    return JSON.stringify([
+      {"stationCode": "TVC", "stationName": "TRIVANDRUM CNTL", "arrivalTime": "--", "departureTime": "14:15", "dayCount": 1, "distance": 0},
+      {"stationCode": "QLN", "stationName": "KOLLAM JN", "arrivalTime": "15:10", "departureTime": "15:13", "dayCount": 1, "distance": 65},
+      {"stationCode": "KYJ", "stationName": "KAYANKULAM JN", "arrivalTime": "15:53", "departureTime": "15:55", "dayCount": 1, "distance": 105},
+      {"stationCode": "CNGR", "stationName": "CHENGANNUR", "arrivalTime": "16:13", "departureTime": "16:15", "dayCount": 1, "distance": 126},
+      {"stationCode": "TRVL", "stationName": "TIRUVALLA", "arrivalTime": "16:24", "departureTime": "16:25", "dayCount": 1, "distance": 135},
+      {"stationCode": "CGY", "stationName": "CHANGANASERI", "arrivalTime": "16:34", "departureTime": "16:35", "dayCount": 1, "distance": 143},
+      {"stationCode": "KTYM", "stationName": "KOTTAYAM", "arrivalTime": "17:05", "departureTime": "17:08", "dayCount": 1, "distance": 161},
+      {"stationCode": "ERN", "stationName": "ERNAKULAM TOWN", "arrivalTime": "18:30", "departureTime": "18:35", "dayCount": 1, "distance": 221},
+      {"stationCode": "AWY", "stationName": "ALUVA", "arrivalTime": "18:55", "departureTime": "18:57", "dayCount": 2, "distance": 238},
+      {"stationCode": "TCR", "stationName": "THRISUR", "arrivalTime": "19:47", "departureTime": "19:50", "dayCount": 1, "distance": 292},
+      {"stationCode": "PGT", "stationName": "PALAKKAD JN", "arrivalTime": "21:17", "departureTime": "21:20", "dayCount": 1, "distance": 367},
+      {"stationCode": "CBE", "stationName": "COIMBATORE JN", "arrivalTime": "22:50", "departureTime": "22:55", "dayCount": 1, "distance": 423},
+      {"stationCode": "TUP", "stationName": "TIRUPPUR", "arrivalTime": "23:38", "departureTime": "23:40", "dayCount": 1, "distance": 474},
+      {"stationCode": "ED", "stationName": "ERODE JN", "arrivalTime": "00:30", "departureTime": "00:35", "dayCount": 2, "distance": 524},
+      {"stationCode": "SA", "stationName": "SALEM JN", "arrivalTime": "01:27", "departureTime": "01:30", "dayCount": 2, "distance": 584},
+      {"stationCode": "MAS", "stationName": "CHENNAI CENTRAL", "arrivalTime": "07:15", "departureTime": "--", "dayCount": 2, "distance": 930}
+    ], null, 2);
+  });
+  const [quotaLoading, setQuotaLoading] = useState(false);
+  const [quotaError, setQuotaError] = useState<string | null>(null);
+  const [quotaResults, setQuotaResults] = useState<any | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const logContainerRef = useRef<HTMLDivElement>(null);
+
+  const handleQuotaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setQuotaLoading(true);
+    setQuotaResults(null);
+    setQuotaError(null);
+    setCopied(false);
+
+    try {
+      let parsedSchedule: any = null;
+      if (quotaSchedule.trim()) {
+        try {
+          parsedSchedule = JSON.parse(quotaSchedule);
+        } catch (err) {
+          parsedSchedule = quotaSchedule;
+        }
+      }
+
+      const apiBaseUrl = import.meta.env.VITE_API_URL || '';
+      const response = await fetch(`${apiBaseUrl}/api/alternative-stations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          current_boarding: quotaBoarding,
+          destination: quotaDestination,
+          train_schedule: parsedSchedule || null,
+          date: quotaDate
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || 'Failed to retrieve alternative stations.');
+      }
+
+      setQuotaResults(data);
+    } catch (err: any) {
+      setQuotaError(err.message || 'An unexpected error occurred.');
+    } finally {
+      setQuotaLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (theme === 'light') {
@@ -215,8 +289,24 @@ export default function App() {
         <h1>RailRoutix Routing Suite</h1>
         <p>Intelligent Indian Railways Multi-Segment Seat Optimization & Transit Suite</p>
       </header>
+      {/* Main Feature Tabs */}
+      <div className="tabs-header" style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'center' }}>
+        <button
+          className={`tab-btn ${mainTab === 'optimizer' ? 'active' : ''}`}
+          onClick={() => setMainTab('optimizer')}
+        >
+          🚄 Same-Train Optimizer
+        </button>
+        <button
+          className={`tab-btn ${mainTab === 'quotaFinder' ? 'active' : ''}`}
+          onClick={() => setMainTab('quotaFinder')}
+        >
+          🔍 Alternative Quota Finder
+        </button>
+      </div>
 
-      <div className="dashboard-grid">
+      {mainTab === 'optimizer' && (
+        <div className="dashboard-grid">
         {/* Left Control Panel */}
         <div className="card">
           <h2 style={{ marginBottom: '1.25rem', fontSize: '1.25rem' }}>Parameter Configuration</h2>
@@ -581,13 +671,58 @@ export default function App() {
                                 </div>
                               )}
 
-                              <div className="timeline-footer" style={{ marginTop: '2rem', paddingTop: '1.25rem', borderTop: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                              <div className="timeline-footer" style={{ marginTop: '2rem', paddingTop: '1.25rem', borderTop: '1px solid rgba(255, 255, 255, 0.05)', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                                 <div className="reason" style={{ fontSize: '0.9rem', lineHeight: 1.5 }}>
                                   {rec.segment_2 === null ? (
                                     `💡 Routing Strategy: A direct booking option is available. Secure a ticket from ${rec.segment_1.from} to ${rec.segment_1.to} in Coach ${rec.segment_1.coach} (${rec.segment_1.class}) with ${rec.segment_1.vacancy} open seats.`
                                   ) : (
                                     `💡 Routing Strategy: Combine Ticket 1 (${rec.segment_1.from} → ${rec.segment_1.to} in ${rec.segment_1.class}, Coach ${rec.segment_1.coach}) and Ticket 2 (${rec.segment_2.from} → ${rec.segment_2.to} in ${rec.segment_2.class}, Coach ${rec.segment_2.coach}). Switch seat assignments at ${rec.segment_1.to} station. The layover gap is extremely safe.`
                                   )}
+                                </div>
+                                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                                  <button
+                                    onClick={async () => {
+                                      setSelectedConnectionIndex(null);
+                                      setMainTab('quotaFinder');
+                                      setQuotaBoarding(boarding);
+                                      setQuotaDestination(destination);
+                                      if (trainData) {
+                                        const routeJson = JSON.stringify(trainData.route, null, 2);
+                                        setQuotaSchedule(routeJson);
+                                        
+                                        // Trigger API call immediately
+                                        setQuotaLoading(true);
+                                        setQuotaResults(null);
+                                        setQuotaError(null);
+                                        setCopied(false);
+                                        try {
+                                          const apiBaseUrl = import.meta.env.VITE_API_URL || '';
+                                          const response = await fetch(`${apiBaseUrl}/api/alternative-stations`, {
+                                            method: 'POST',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({
+                                              current_boarding: boarding,
+                                              destination: destination,
+                                              train_schedule: trainData.route
+                                            })
+                                          });
+                                          const data = await response.json();
+                                          if (!response.ok) {
+                                            throw new Error(data.detail || 'Failed to retrieve alternative stations.');
+                                          }
+                                          setQuotaResults(data);
+                                        } catch (err: any) {
+                                          setQuotaError(err.message || 'An unexpected error occurred.');
+                                        } finally {
+                                          setQuotaLoading(false);
+                                        }
+                                      }
+                                    }}
+                                    className="pagination-btn"
+                                    style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
+                                  >
+                                    🔍 Check Alternative Quotas for Train {rec.train_number}
+                                  </button>
                                 </div>
                               </div>
                             </div>
@@ -634,7 +769,187 @@ export default function App() {
             </div>
           )}
         </div>
-      </div>
+        </div>
+      )}
+
+      {mainTab === 'quotaFinder' && (
+        <div className="dashboard-grid">
+          {/* Left Panel */}
+          <div className="card">
+            <h2 style={{ marginBottom: '1.25rem', fontSize: '1.25rem' }}>Quota Finder Parameters</h2>
+            <form onSubmit={handleQuotaSubmit}>
+              <div className="form-group">
+                <label>Current Boarding Station</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={quotaBoarding}
+                  onChange={(e) => setQuotaBoarding(e.target.value.toUpperCase())}
+                  placeholder="e.g. CBE"
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label>Destination Station</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={quotaDestination}
+                  onChange={(e) => setQuotaDestination(e.target.value.toUpperCase())}
+                  placeholder="e.g. MAS"
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label>Operational Date</label>
+                <input
+                  type="date"
+                  className="form-input"
+                  value={quotaDate}
+                  onChange={(e) => setQuotaDate(e.target.value)}
+                  min={getLocalDateStr(-1)}
+                  max={getLocalDateStr(1)}
+                  required
+                />
+              </div>
+              <button type="submit" className="btn-primary" disabled={quotaLoading}>
+                {quotaLoading ? 'Analyzing Routes...' : 'Check Alternative Quota Options'}
+              </button>
+            </form>
+          </div>
+
+          {/* Right Panel */}
+          <div className="card" style={{ minHeight: '400px' }}>
+            {quotaError && (
+              <div style={{ padding: '2rem', textAlign: 'center', color: '#ef4444' }}>
+                <h3 style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>Extraction Failed</h3>
+                <p>{quotaError}</p>
+              </div>
+            )}
+
+            {!quotaLoading && !quotaResults && !quotaError && (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', padding: '3rem 1rem', textAlign: 'center' }}>
+                <div style={{ fontSize: '3rem', marginBottom: '1.5rem' }}>🔍</div>
+                <h3 style={{ fontSize: '1.5rem', color: 'var(--text-primary)', marginBottom: '0.5rem' }}>No Extraction Run</h3>
+                <p style={{ color: 'var(--text-secondary)', maxWidth: '400px', lineHeight: 1.5 }}>
+                  Input your boarding details and journey date on the left to extract all alternative quota extension or split options.
+                </p>
+              </div>
+            )}
+
+            {quotaLoading && (
+              <div className="loading-panel">
+                <div className="spinner"></div>
+                <p>Analyzing route schedules and calculating travel intervals...</p>
+              </div>
+            )}
+
+            {quotaResults && (
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--card-border)', paddingBottom: '1.25rem', marginBottom: '1.5rem' }}>
+                  <div>
+                    <h3 style={{ fontSize: '1.3rem', color: 'var(--text-primary)' }}>
+                      Alternative Quota Options
+                    </h3>
+                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '0.2rem' }}>
+                      Boarding Point: **{quotaBoarding}** | Destination: **{quotaDestination}** | Date: **{quotaDate}**
+                    </p>
+                  </div>
+                  <div>
+                    <button
+                      onClick={() => {
+                        navigator.clipboard.writeText(JSON.stringify(quotaResults.options));
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 2000);
+                      }}
+                      className="pagination-btn"
+                      style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}
+                    >
+                      {copied ? '✅ Copied!' : '📋 Copy JSON'}
+                    </button>
+                  </div>
+                </div>
+
+                {quotaResults.options.length === 0 ? (
+                  <div style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                    <p>No alternative quota extension or split options found for this journey segment.</p>
+                  </div>
+                ) : (
+                  <div className="table-wrapper">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Service</th>
+                          <th>Primary Segment</th>
+                          <th>Secondary Segment</th>
+                          <th>Break Station & Halt</th>
+                          <th>Schedule</th>
+                          <th>Option Type</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {quotaResults.options.map((opt: any, idx: number) => {
+                          const isSplit = opt.type === 'FORWARD_SPLIT';
+                          return (
+                            <tr key={idx}>
+                              <td>
+                                <div style={{ fontWeight: 600 }}>{opt.train_number}</div>
+                                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                  {opt.train_name}
+                                </div>
+                              </td>
+                              <td>
+                                {opt.segment_1.from} &rarr; {opt.segment_1.to}
+                                {opt.segment_1.boarding && (
+                                  <div style={{ fontSize: '0.75rem', color: 'var(--primary)', marginTop: '0.15rem', fontWeight: 600 }}>
+                                    (Board at {opt.segment_1.boarding})
+                                  </div>
+                                )}
+                              </td>
+                              <td>
+                                {isSplit ? (
+                                  `${opt.segment_2.from} → ${opt.segment_2.to}`
+                                ) : (
+                                  <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Direct Ticket</span>
+                                )}
+                              </td>
+                              <td>
+                                {isSplit ? (
+                                  <div>
+                                    <div style={{ fontWeight: 600, color: 'var(--good)' }}>{opt.break_station}</div>
+                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                      {opt.break_duration} min halt
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>None</span>
+                                )}
+                              </td>
+                              <td>
+                                <div style={{ fontSize: '0.85rem' }}>
+                                  Dep: <strong style={{ color: 'var(--text-primary)' }}>{opt.segment_1.departure_time}</strong>
+                                </div>
+                                <div style={{ fontSize: '0.85rem', marginTop: '0.15rem' }}>
+                                  Arr: <strong style={{ color: 'var(--text-primary)' }}>{isSplit ? opt.segment_2.arrival_time : opt.segment_1.arrival_time}</strong>
+                                </div>
+                              </td>
+                              <td>
+                                <span className={`badge ${isSplit ? 'acceptable' : 'excellent'}`}>
+                                  {isSplit ? 'FORWARD SPLIT' : 'BACKWARD EXTENSION'}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

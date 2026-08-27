@@ -596,7 +596,111 @@ class AgentPipeline:
             
         print(f"\n--- Agent 10: Final Report Generation ---")
         self.generate_report()
+
+    async def run_route_only(self):
+        self.validate_inputs()
         
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(
+                headless=False,
+                args=["--disable-http2", "--disable-blink-features=AutomationControlled"]
+            )
+            context = await browser.new_context()
+            page = await context.new_page()
+            
+            # Navigate to the origin
+            navigation_success = False
+            for attempt in range(1, 3):
+                try:
+                    await page.goto(IRCTCUrl.CHARTS_PORTAL.value, wait_until="load", timeout=30000)
+                    await page.wait_for_timeout(3000)
+                    navigation_success = True
+                    break
+                except Exception as e:
+                    print(f"Navigation attempt {attempt} failed: {str(e)}")
+                    if attempt == 2:
+                        break
+                    await page.wait_for_timeout(2000)
+            
+            if not navigation_success:
+                print("Error: IRCTC Online Charts portal navigation timed out completely.")
+                for train in self.train_numbers:
+                    self.data_store[train] = {
+                        "train_number": train,
+                        "train_name": "",
+                        "route": [],
+                        "status": "IRCTC_SOURCE_UNAVAILABLE"
+                    }
+                await browser.close()
+                return
+
+            # Helper to execute fetch calls in the browser context
+            async def browser_fetch(url, method="GET", payload=None):
+                js_fetch = """
+                async ({ url, method, payload }) => {
+                    try {
+                        const options = {
+                            method: method,
+                            headers: {
+                                'content-type': 'application/json',
+                                'accept': 'application/json'
+                            }
+                        };
+                        if (url.includes('trnscheduleenquiry')) {
+                            options.headers['greq'] = new Date().getTime().toString();
+                            options.headers['bmirak'] = 'webbm';
+                        }
+                        if (payload) {
+                            options.body = JSON.stringify(payload);
+                        }
+                        const response = await fetch(url, options);
+                        if (!response.ok) {
+                            return { error: `HTTP ${response.status}`, status: response.status };
+                        }
+                        return { ok: true, data: await response.json() };
+                     } catch (err) {
+                        return { error: err.toString() };
+                     }
+                }
+                """
+                return await page.evaluate(js_fetch, {"url": url, "method": method, "payload": payload})
+
+            for train in self.train_numbers:
+                self.data_store[train] = {
+                    "train_number": train,
+                    "train_name": "",
+                    "route": [],
+                    "status": "SUCCESS"
+                }
+                schedule_url = f"{IRCTCUrl.SCHEDULE_ENQUIRY.value}/{train}"
+                schedule_res = await browser_fetch(schedule_url, "GET")
+                
+                if "error" in schedule_res or not schedule_res.get("ok"):
+                    self.data_store[train]["status"] = "ROUTE_VERIFICATION_FAILED"
+                    continue
+                
+                schedule_data = schedule_res["data"]
+                self.data_store[train]["train_name"] = schedule_data.get("trainName", "")
+                
+                stations = schedule_data.get("stationList", [])
+                if not stations:
+                    self.data_store[train]["status"] = "ROUTE_VERIFICATION_FAILED"
+                    continue
+                
+                route = []
+                for st in stations:
+                    route.append({
+                        "station_code": st["stationCode"],
+                        "station_name": st["stationName"],
+                        "arrivalTime": st["arrivalTime"],
+                        "departureTime": st["departureTime"],
+                        "dayCount": int(st["dayCount"]),
+                        "distance": int(st["distance"])
+                    })
+                self.data_store[train]["route"] = route
+
+            await browser.close()
+            
     def validate_inputs(self):
         if not self.train_numbers:
             raise ValueError("Train numbers list is empty.")
@@ -699,6 +803,261 @@ class AgentPipeline:
             }
             reason_desc = reason_map.get(ex["reason"], ex["reason"])
             print(f"- **Train {ex['train_number']}** ({ex['train_name']}): Excluded. {reason_desc}")
+
+def calculate_halt_minutes(arr: str, dep: str) -> float:
+    if arr == "--" or dep == "--" or not arr or not dep:
+        return 0.0
+    try:
+        arr_h, arr_m = map(int, arr.split(":"))
+        dep_h, dep_m = map(int, dep.split(":"))
+        arr_min = arr_h * 60 + arr_m
+        dep_min = dep_h * 60 + dep_m
+        if dep_min >= arr_min:
+            return float(dep_min - arr_min)
+        else:
+            return float((dep_min + 1440) - arr_min)
+    except Exception:
+        return 0.0
+
+def get_minutes_from_time_str(time_str: str, day_count: int) -> int:
+    try:
+        parts = time_str.split(":")
+        h = int(parts[0])
+        m = int(parts[1])
+        return (day_count - 1) * 1440 + h * 60 + m
+    except:
+        return 0
+
+def extract_alternative_stations(current_boarding: str, destination: str, train_schedule: any) -> list[str]:
+    import re
+    import json
+    
+    current_boarding = current_boarding.upper().strip()
+    destination = destination.upper().strip()
+    
+    stations = []
+    
+    # 1. Parse Train_Schedule input
+    if isinstance(train_schedule, str):
+        cleaned = train_schedule.strip()
+        if (cleaned.startswith('[') and cleaned.endswith(']')) or (cleaned.startswith('{') and cleaned.endswith('}')):
+            try:
+                train_schedule = json.loads(cleaned)
+            except Exception:
+                pass
+                
+    if isinstance(train_schedule, dict):
+        for key in ["stationList", "stations", "route", "schedule"]:
+            if key in train_schedule and isinstance(train_schedule[key], list):
+                train_schedule = train_schedule[key]
+                break
+                
+    if isinstance(train_schedule, list):
+        for item in train_schedule:
+            if isinstance(item, dict):
+                code = item.get("stationCode") or item.get("station_code") or item.get("code")
+                arr = item.get("arrivalTime") or item.get("arrival_time") or item.get("arr") or "--"
+                dep = item.get("departureTime") or item.get("departure_time") or item.get("dep") or "--"
+                day = item.get("dayCount") or item.get("day_count") or item.get("day") or 1
+                dist = item.get("distance") or item.get("dist") or 0.0
+                
+                if code:
+                    stations.append({
+                        "station_code": str(code).upper().strip(),
+                        "arrival_time": arr,
+                        "departure_time": dep,
+                        "day_count": int(day),
+                        "distance": float(dist) if dist else 0.0,
+                        "halt_minutes": calculate_halt_minutes(arr, dep)
+                    })
+            elif isinstance(item, str):
+                stations.append({
+                    "station_code": item.upper().strip(),
+                    "arrival_time": "--",
+                    "departure_time": "--",
+                    "day_count": 1,
+                    "distance": 0.0,
+                    "halt_minutes": 0.0
+                })
+    elif isinstance(train_schedule, str):
+        lines = train_schedule.splitlines()
+        for line in lines:
+            line = line.strip()
+            if not line:
+                continue
+            times = re.findall(r'\b\d{2}:\d{2}\b', line)
+            codes = re.findall(r'\b[a-zA-Z]{2,6}\b', line)
+            codes = [c.upper() for c in codes if c.lower() not in ["arr", "dep", "time", "day", "dist", "distance"]]
+            
+            if codes:
+                code = codes[0]
+                arr = "--"
+                dep = "--"
+                if len(times) >= 2:
+                    arr = times[0]
+                    dep = times[1]
+                elif len(times) == 1:
+                    dep = times[0]
+                
+                nums = re.findall(r'\b\d+\b', line)
+                day = 1
+                dist = 0.0
+                time_nums = []
+                for t in times:
+                    time_nums.extend(t.split(":"))
+                remaining_nums = [n for n in nums if n not in time_nums]
+                if remaining_nums:
+                    if len(remaining_nums) >= 1:
+                        val = int(remaining_nums[-1])
+                        if val > 10:
+                            dist = float(val)
+                            if len(remaining_nums) >= 2:
+                                day = int(remaining_nums[-2])
+                        else:
+                            day = val
+                
+                stations.append({
+                    "station_code": code,
+                    "arrival_time": arr,
+                    "departure_time": dep,
+                    "day_count": day,
+                    "distance": dist,
+                    "halt_minutes": calculate_halt_minutes(arr, dep)
+                })
+
+    # Rule 1: Identify index of Current_Boarding station
+    station_codes = [s["station_code"] for s in stations]
+    if current_boarding not in station_codes:
+        return []
+        
+    b_idx = station_codes.index(current_boarding)
+    
+    # Rule 2: Extract exactly 3 to 10 major stations before Current_Boarding
+    preceding_stations = stations[:b_idx]
+    
+    major_preceding = []
+    non_major_preceding = []
+    
+    for idx, st in enumerate(preceding_stations):
+        if idx == 0 or st["halt_minutes"] >= 2.0:
+            major_preceding.append(st)
+        else:
+            non_major_preceding.append(st)
+            
+    major_preceding_sorted = sorted(major_preceding, key=lambda x: station_codes.index(x["station_code"]), reverse=True)
+    
+    selected_preceding = []
+    if len(major_preceding) >= 3:
+        selected_preceding = major_preceding_sorted[:10]
+    else:
+        selected_preceding = list(major_preceding)
+        needed = 3 - len(selected_preceding)
+        non_major_preceding_sorted = sorted(non_major_preceding, key=lambda x: station_codes.index(x["station_code"]), reverse=True)
+        selected_preceding.extend(non_major_preceding_sorted[:needed])
+        
+        if len(selected_preceding) < 3:
+            remaining = [s for s in preceding_stations if s not in selected_preceding]
+            remaining_sorted = sorted(remaining, key=lambda x: station_codes.index(x["station_code"]), reverse=True)
+            selected_preceding.extend(remaining_sorted[:(3 - len(selected_preceding))])
+            
+        selected_preceding = selected_preceding[:10]
+
+    # Also try the stations next to the boarding station (within 2.5 hours travel time)
+    succeeding_stations = stations[b_idx+1:]
+    boarding_station = stations[b_idx]
+    
+    selected_succeeding = []
+    b_dep_min = get_minutes_from_time_str(boarding_station["departure_time"], boarding_station["day_count"])
+    
+    for st in succeeding_stations:
+        st_arr_min = get_minutes_from_time_str(st["arrival_time"], st["day_count"])
+        
+        if b_dep_min > 0 and st_arr_min > 0:
+            travel_time = st_arr_min - b_dep_min
+            if 0 < travel_time <= 150:
+                selected_succeeding.append(st)
+        elif boarding_station["distance"] > 0 and st["distance"] > 0:
+            dist_diff = st["distance"] - boarding_station["distance"]
+            if 0 < dist_diff <= 150.0:
+                selected_succeeding.append(st)
+        else:
+            st_idx = station_codes.index(st["station_code"])
+            if 0 < (st_idx - b_idx) <= 2:
+                selected_succeeding.append(st)
+                
+    combined_stations = selected_preceding + selected_succeeding
+    combined_stations.sort(key=lambda x: station_codes.index(x["station_code"]))
+    
+    seen = set()
+    result_codes = []
+    for st in combined_stations:
+        code = st["station_code"]
+        if code not in seen and code != current_boarding:
+            seen.add(code)
+            result_codes.append(code)
+            
+    return result_codes
+
+def build_alternative_options(boarding: str, destination: str, route: list, train_no: str, train_name: str) -> list[dict]:
+    alt_codes = extract_alternative_stations(boarding, destination, route)
+    
+    station_codes = [s["station_code"] for s in route]
+    if boarding not in station_codes or destination not in station_codes:
+        return []
+        
+    b_idx = station_codes.index(boarding)
+    d_idx = station_codes.index(destination)
+    
+    boarding_station = route[b_idx]
+    destination_station = route[d_idx]
+    
+    options = []
+    
+    for code in alt_codes:
+        if code not in station_codes:
+            continue
+        idx = station_codes.index(code)
+        
+        if idx < b_idx:
+            options.append({
+                "train_number": train_no,
+                "train_name": train_name,
+                "type": "BACKWARD_EXTENSION",
+                "segment_1": {
+                    "from": code,
+                    "to": destination,
+                    "boarding": boarding,
+                    "departure_time": boarding_station["departureTime"],
+                    "arrival_time": destination_station["arrivalTime"]
+                },
+                "segment_2": None,
+                "break_station": None,
+                "break_duration": 0
+            })
+        elif b_idx < idx < d_idx:
+            st = route[idx]
+            halt_min = calculate_halt_minutes(st["arrivalTime"], st["departureTime"])
+            options.append({
+                "train_number": train_no,
+                "train_name": train_name,
+                "type": "FORWARD_SPLIT",
+                "segment_1": {
+                    "from": boarding,
+                    "to": code,
+                    "departure_time": boarding_station["departureTime"],
+                    "arrival_time": st["arrivalTime"]
+                },
+                "segment_2": {
+                    "from": code,
+                    "to": destination,
+                    "departure_time": st["departureTime"],
+                    "arrival_time": destination_station["arrivalTime"]
+                },
+                "break_station": code,
+                "break_duration": int(halt_min)
+            })
+            
+    return options
 
 if __name__ == "__main__":
     # Defaults based on workspace/approved plan context

@@ -6,7 +6,7 @@ from typing import Optional, List
 
 # Add current path to import planner
 sys.path.append(".")
-from planner import AgentPipeline, TrainDiscoveryAgent
+from planner import AgentPipeline, TrainDiscoveryAgent, extract_alternative_stations, build_alternative_options
 
 app = FastAPI(title="Railway Journey Planner API", version="1.0.0")
 
@@ -24,6 +24,54 @@ class PlanRequest(BaseModel):
     destination: str = Field(..., example="MAS")
     date: str = Field(..., example="2026-08-23")
     preferred_class: Optional[str] = Field(None, example="3A")
+
+class AlternativeStationsRequest(BaseModel):
+    current_boarding: str = Field(..., example="CBE")
+    destination: str = Field(..., example="MAS")
+    train_schedule: Optional[Any] = Field(None, example="JSON or string schedule text")
+    date: Optional[str] = Field(None, example="2026-08-23")
+
+from typing import Any
+
+@app.post("/api/alternative-stations")
+async def get_alternative_stations(req: AlternativeStationsRequest):
+    try:
+        if req.train_schedule:
+            options = build_alternative_options(req.current_boarding, req.destination, req.train_schedule, "Manual", "Manual Train")
+            return {
+                "type": "single",
+                "options": options
+            }
+        else:
+            if not req.date:
+                raise HTTPException(status_code=400, detail="Date is required when train_schedule is not provided.")
+            
+            trains = TrainDiscoveryAgent.fetch_trains(req.current_boarding, req.destination)
+            if not trains:
+                return {
+                    "type": "multiple",
+                    "options": []
+                }
+            
+            pipeline = AgentPipeline(
+                train_numbers=trains,
+                boarding=req.current_boarding,
+                destination=req.destination,
+                date=req.date
+            )
+            await pipeline.run_route_only()
+            
+            all_options = []
+            for train, store in pipeline.data_store.items():
+                if store["status"] == "SUCCESS" and store["route"]:
+                    opts = build_alternative_options(req.current_boarding, req.destination, store["route"], train, store["train_name"])
+                    all_options.extend(opts)
+            return {
+                "type": "multiple",
+                "options": all_options
+            }
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 @app.post("/api/plan")
 async def plan_journey(req: PlanRequest):
