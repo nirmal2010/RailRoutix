@@ -59,16 +59,26 @@ async def get_alternative_stations(req: AlternativeStationsRequest):
                 train_numbers=trains,
                 boarding=req.current_boarding,
                 destination=req.destination,
-                date=req.date
+                date=req.date,
+                preferred_class=req.preferred_class
             )
-            await pipeline.run_route_only()
+            await pipeline.run()
             
             all_options = []
             for train, store in pipeline.data_store.items():
                 if store["status"] == "SUCCESS" and store["route"]:
                     cls_list = trains_map.get(train, {}).get("classes", None)
                     tr_name = trains_map.get(train, {}).get("train_name", store["train_name"])
-                    opts = build_alternative_options(req.current_boarding, req.destination, store["route"], train, tr_name, cls_list)
+                    availability = store.get("availability", [])
+                    opts = build_alternative_options(
+                        boarding=req.current_boarding,
+                        destination=req.destination,
+                        route=store["route"],
+                        train_no=train,
+                        train_name=tr_name,
+                        classes=cls_list,
+                        availability=availability
+                    )
                     all_options.extend(opts)
             return {
                 "type": "multiple",

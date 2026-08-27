@@ -920,6 +920,7 @@ export default function App() {
                             <th>Ticket 2 (Booking & Boarding)</th>
                             <th>Break Station & Halt</th>
                             <th>Schedule</th>
+                            <th>Real-Time Vacancy</th>
                             <th>Option Type</th>
                           </tr>
                         </thead>
@@ -989,6 +990,46 @@ export default function App() {
                                   <div style={{ fontSize: '0.85rem', marginTop: '0.15rem' }}>
                                     Arr: <strong style={{ color: 'var(--text-primary)' }}>{isSplit ? opt.segment_2.arrival_time : opt.segment_1.arrival_time}</strong>
                                   </div>
+                                </td>
+                                <td>
+                                  {(() => {
+                                    const status = opt.vacancy_status || 'UNKNOWN';
+                                    const details = opt.vacancy_details || '';
+                                    if (status === 'AVAILABLE') {
+                                      return (
+                                        <div>
+                                          <span className="badge excellent" style={{ display: 'inline-block', marginBottom: '0.25rem' }}>
+                                            🟢 AVAILABLE
+                                          </span>
+                                          <div style={{ fontSize: '0.75rem', color: 'var(--excellent)', fontWeight: 600, maxWidth: '150px', whiteSpace: 'normal', lineHeight: 1.3 }}>
+                                            {details}
+                                          </div>
+                                        </div>
+                                      );
+                                    } else if (status === 'WL/REGRET') {
+                                      return (
+                                        <div>
+                                          <span className="badge excluded" style={{ display: 'inline-block', marginBottom: '0.25rem', color: '#ef4444', borderColor: '#ef4444', background: 'rgba(239, 68, 68, 0.08)' }}>
+                                            🔴 REGRET / WL
+                                          </span>
+                                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', maxWidth: '150px', whiteSpace: 'normal', lineHeight: 1.3 }}>
+                                            {details}
+                                          </div>
+                                        </div>
+                                      );
+                                    } else {
+                                      return (
+                                        <div>
+                                          <span className="badge warning" style={{ display: 'inline-block', marginBottom: '0.25rem', color: '#f59e0b', borderColor: '#f59e0b', background: 'rgba(245, 158, 11, 0.08)' }}>
+                                            🟡 UNKNOWN
+                                          </span>
+                                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', maxWidth: '150px', whiteSpace: 'normal', lineHeight: 1.3 }}>
+                                            {details}
+                                          </div>
+                                        </div>
+                                      );
+                                    }
+                                  })()}
                                 </td>
                                 <td>
                                   <span className={`badge ${isSplit ? 'acceptable' : 'excellent'}`}>

@@ -1047,7 +1047,7 @@ def extract_alternative_stations(current_boarding: str, destination: str, train_
             
     return result_codes
 
-def build_alternative_options(boarding: str, destination: str, route: list, train_no: str, train_name: str, classes: list[str] = None) -> list[dict]:
+def build_alternative_options(boarding: str, destination: str, route: list, train_no: str, train_name: str, classes: list[str] = None, availability: list = None) -> list[dict]:
     import json
     
     boarding = boarding.upper().strip()
@@ -1118,11 +1118,43 @@ def build_alternative_options(boarding: str, destination: str, route: list, trai
             continue
         idx = station_codes.index(code)
         
+        vacancy_status = "UNKNOWN"
+        vacancy_details = "Live check not performed."
+        
+        if availability is not None:
+            if idx < b_idx:
+                matches = [s for s in availability if s["from_station"] == code and s["to_station"] == destination]
+                if matches:
+                    vacancy_status = "AVAILABLE"
+                    vacancy_details = ", ".join([f"{m['class']}: {m['vacancy_count']} seats" for m in matches])
+                else:
+                    vacancy_status = "WL/REGRET"
+                    vacancy_details = "No vacant berths found from this preceding station."
+            elif b_idx < idx < d_idx:
+                seg1_matches = [s for s in availability if s["from_station"] == boarding and s["to_station"] == code]
+                seg2_matches = [s for s in availability if s["from_station"] == code and s["to_station"] == destination]
+                
+                available_splits = []
+                for cls in classes:
+                    s1 = next((s for s in seg1_matches if s["class"] == cls), None)
+                    s2 = next((s for s in seg2_matches if s["class"] == cls), None)
+                    if s1 and s2:
+                        available_splits.append(f"{cls} ({s1['vacancy_count']} + {s2['vacancy_count']})")
+                        
+                if available_splits:
+                    vacancy_status = "AVAILABLE"
+                    vacancy_details = ", ".join(available_splits)
+                else:
+                    vacancy_status = "WL/REGRET"
+                    vacancy_details = "No matching vacant seats found for split."
+
         if idx < b_idx:
             options.append({
                 "train_number": train_no,
                 "train_name": train_name,
                 "classes": classes,
+                "vacancy_status": vacancy_status,
+                "vacancy_details": vacancy_details,
                 "type": "BACKWARD_EXTENSION",
                 "segment_1": {
                     "from": code,
@@ -1142,6 +1174,8 @@ def build_alternative_options(boarding: str, destination: str, route: list, trai
                 "train_number": train_no,
                 "train_name": train_name,
                 "classes": classes,
+                "vacancy_status": vacancy_status,
+                "vacancy_details": vacancy_details,
                 "type": "FORWARD_SPLIT",
                 "segment_1": {
                     "from": boarding,
