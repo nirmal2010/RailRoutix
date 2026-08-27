@@ -999,6 +999,54 @@ def extract_alternative_stations(current_boarding: str, destination: str, train_
     return result_codes
 
 def build_alternative_options(boarding: str, destination: str, route: list, train_no: str, train_name: str) -> list[dict]:
+    import json
+    
+    boarding = boarding.upper().strip()
+    destination = destination.upper().strip()
+    
+    parsed_route = []
+    if isinstance(route, str):
+        cleaned = route.strip()
+        if (cleaned.startswith('[') and cleaned.endswith(']')) or (cleaned.startswith('{') and cleaned.endswith('}')):
+            try:
+                route = json.loads(cleaned)
+            except Exception:
+                pass
+                
+    if isinstance(route, dict):
+        for key in ["stationList", "stations", "route", "schedule"]:
+            if key in route and isinstance(route[key], list):
+                route = route[key]
+                break
+                
+    if isinstance(route, list):
+        for item in route:
+            if isinstance(item, dict):
+                code = item.get("stationCode") or item.get("station_code") or item.get("code")
+                arr = item.get("arrivalTime") or item.get("arrival_time") or item.get("arr") or "--"
+                dep = item.get("departureTime") or item.get("departure_time") or item.get("dep") or "--"
+                day = item.get("dayCount") or item.get("day_count") or item.get("day") or 1
+                dist = item.get("distance") or item.get("dist") or 0.0
+                
+                if code:
+                    parsed_route.append({
+                        "station_code": str(code).upper().strip(),
+                        "arrivalTime": arr,
+                        "departureTime": dep,
+                        "dayCount": int(day),
+                        "distance": float(dist) if dist else 0.0
+                    })
+            elif isinstance(item, str):
+                parsed_route.append({
+                    "station_code": item.upper().strip(),
+                    "arrivalTime": "--",
+                    "departureTime": "--",
+                    "dayCount": 1,
+                    "distance": 0.0
+                })
+                
+    route = parsed_route
+
     alt_codes = extract_alternative_stations(boarding, destination, route)
     
     station_codes = [s["station_code"] for s in route]

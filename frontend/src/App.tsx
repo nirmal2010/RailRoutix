@@ -95,26 +95,7 @@ export default function App() {
   const [quotaBoarding, setQuotaBoarding] = useState('CBE');
   const [quotaDestination, setQuotaDestination] = useState('MAS');
   const [quotaDate, setQuotaDate] = useState(() => getLocalDateStr(0));
-  const [quotaSchedule, setQuotaSchedule] = useState(() => {
-    return JSON.stringify([
-      {"stationCode": "TVC", "stationName": "TRIVANDRUM CNTL", "arrivalTime": "--", "departureTime": "14:15", "dayCount": 1, "distance": 0},
-      {"stationCode": "QLN", "stationName": "KOLLAM JN", "arrivalTime": "15:10", "departureTime": "15:13", "dayCount": 1, "distance": 65},
-      {"stationCode": "KYJ", "stationName": "KAYANKULAM JN", "arrivalTime": "15:53", "departureTime": "15:55", "dayCount": 1, "distance": 105},
-      {"stationCode": "CNGR", "stationName": "CHENGANNUR", "arrivalTime": "16:13", "departureTime": "16:15", "dayCount": 1, "distance": 126},
-      {"stationCode": "TRVL", "stationName": "TIRUVALLA", "arrivalTime": "16:24", "departureTime": "16:25", "dayCount": 1, "distance": 135},
-      {"stationCode": "CGY", "stationName": "CHANGANASERI", "arrivalTime": "16:34", "departureTime": "16:35", "dayCount": 1, "distance": 143},
-      {"stationCode": "KTYM", "stationName": "KOTTAYAM", "arrivalTime": "17:05", "departureTime": "17:08", "dayCount": 1, "distance": 161},
-      {"stationCode": "ERN", "stationName": "ERNAKULAM TOWN", "arrivalTime": "18:30", "departureTime": "18:35", "dayCount": 1, "distance": 221},
-      {"stationCode": "AWY", "stationName": "ALUVA", "arrivalTime": "18:55", "departureTime": "18:57", "dayCount": 2, "distance": 238},
-      {"stationCode": "TCR", "stationName": "THRISUR", "arrivalTime": "19:47", "departureTime": "19:50", "dayCount": 1, "distance": 292},
-      {"stationCode": "PGT", "stationName": "PALAKKAD JN", "arrivalTime": "21:17", "departureTime": "21:20", "dayCount": 1, "distance": 367},
-      {"stationCode": "CBE", "stationName": "COIMBATORE JN", "arrivalTime": "22:50", "departureTime": "22:55", "dayCount": 1, "distance": 423},
-      {"stationCode": "TUP", "stationName": "TIRUPPUR", "arrivalTime": "23:38", "departureTime": "23:40", "dayCount": 1, "distance": 474},
-      {"stationCode": "ED", "stationName": "ERODE JN", "arrivalTime": "00:30", "departureTime": "00:35", "dayCount": 2, "distance": 524},
-      {"stationCode": "SA", "stationName": "SALEM JN", "arrivalTime": "01:27", "departureTime": "01:30", "dayCount": 2, "distance": 584},
-      {"stationCode": "MAS", "stationName": "CHENNAI CENTRAL", "arrivalTime": "07:15", "departureTime": "--", "dayCount": 2, "distance": 930}
-    ], null, 2);
-  });
+  const [quotaSchedule, setQuotaSchedule] = useState('');
   const [quotaLoading, setQuotaLoading] = useState(false);
   const [quotaError, setQuotaError] = useState<string | null>(null);
   const [quotaResults, setQuotaResults] = useState<any | null>(null);
