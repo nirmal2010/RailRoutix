@@ -163,6 +163,7 @@ class AgentPipeline:
                         "train_number": train,
                         "train_name": "",
                         "route": [],
+                        "departure_time": "--",
                         "availability": [],
                         "combinations": [],
                         "best_combination": None,
@@ -265,6 +266,7 @@ class AgentPipeline:
                     "train_number": train,
                     "train_name": "",
                     "route": [],
+                    "departure_time": "--",
                     "availability": [],
                     "combinations": [],
                     "best_combination": None,
@@ -319,8 +321,11 @@ class AgentPipeline:
                     self.data_store[train]["status"] = "ROUTE_VERIFICATION_FAILED"
                     continue
                 
+                dep_time = route[b_idx]["departureTime"]
+                self.data_store[train]["departure_time"] = dep_time
+                
                 train_source = route[0]["station_code"]
-                print(f"Route verified: {train_name} ({len(route)} stations). Source: {train_source}")
+                print(f"Route verified: {train_name} ({len(route)} stations). Source: {train_source} | Boarding Departure: {dep_time}")
                 
                 # --- Agent 3: IRCTC Chart Navigation / Fetch Agent ---
                 print(f"-> Agent 3: Chart Navigation (Fetching Composition)")
@@ -489,6 +494,7 @@ class AgentPipeline:
                     if seg["from_station"] == self.boarding and seg["to_station"] == self.destination:
                         combinations.append({
                             "train_number": train,
+                            "departure_time": seg["departure_time"],
                             "segment_1": {
                                 "class": seg["class"],
                                 "coach": seg["coach"],
@@ -536,6 +542,7 @@ class AgentPipeline:
                                 # Create combination record
                                 combinations.append({
                                     "train_number": train,
+                                    "departure_time": seg_a["departure_time"],
                                     "segment_1": {
                                         "class": seg_a["class"],
                                         "coach": seg_a["coach"],

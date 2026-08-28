@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 
 interface Segment {
   class: string;
@@ -10,8 +10,9 @@ interface Segment {
 
 interface Connection {
   train_number: string;
+  departure_time?: string;
   segment_1: Segment;
-  segment_2: Segment;
+  segment_2: Segment | null;
   gap_station_from: string;
   gap_station_to: string;
   intermediate_station_count: number;
@@ -37,6 +38,7 @@ interface TrainRouteStation {
 interface TrainStore {
   train_number: string;
   train_name: string;
+  departure_time?: string;
   route: TrainRouteStation[];
   status: string;
 }
@@ -86,7 +88,9 @@ export default function App() {
   const [results, setResults] = useState<PlanResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'recommendations' | 'exclusions'>('recommendations');
-  const [selectedConnectionIndex, setSelectedConnectionIndex] = useState<number | null>(null);
+  const [selectedConnection, setSelectedConnection] = useState<Connection | null>(null);
+  const [departureSort, setDepartureSort] = useState<'default' | 'dep_asc' | 'dep_desc'>('default');
+  const [expandedTrainNo, setExpandedTrainNo] = useState<string | null>(null);
   
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
@@ -168,7 +172,7 @@ export default function App() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setSelectedConnectionIndex(null);
+        setSelectedConnection(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -182,6 +186,8 @@ export default function App() {
     setError(null);
     setLogs([]);
     setCurrentPage(1);
+    setSelectedConnection(null);
+    setExpandedTrainNo(null);
 
     // Simulate agent pipeline logs step-by-step
     let currentStep = 0;
@@ -218,7 +224,8 @@ export default function App() {
       setLogs(prev => [...prev, "✅ [Report Agent] Done! Loading connections to dashboard..."]);
       setTimeout(() => {
         setResults(data);
-        setSelectedConnectionIndex(null);
+        setSelectedConnection(null);
+        setExpandedTrainNo(null);
         setLoading(false);
       }, 800);
 
@@ -248,6 +255,78 @@ export default function App() {
     };
     return maps[reason] || reason;
   };
+
+  const getClassRank = (cls: string) => {
+    const ranks: Record<string, number> = { "DIRECT": 4, "EXCELLENT": 3, "GOOD": 2, "ACCEPTABLE": 1 };
+    return ranks[cls.toUpperCase()] || 0;
+  };
+
+  const parseTimeToMinutes = (timeStr: string) => {
+    if (!timeStr || timeStr === '--') return 9999;
+    const parts = timeStr.split(':');
+    if (parts.length < 2) return 9999;
+    const h = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10);
+    return isNaN(h) || isNaN(m) ? 9999 : h * 60 + m;
+  };
+
+  const groupedTrains = useMemo(() => {
+    if (!results || !results.recommendations) return [];
+
+    const groups: Record<string, {
+      train_number: string;
+      train_name: string;
+      departure_time: string;
+      best_classification: string;
+      best_score: number;
+      options: Connection[];
+    }> = {};
+
+    results.recommendations.forEach(rec => {
+      const trainNo = rec.train_number;
+      const trainInfo = results.trains[trainNo];
+      const trainName = trainInfo?.train_name || 'SF EXP';
+      const departureTime = rec.departure_time || trainInfo?.departure_time || '--';
+
+      if (!groups[trainNo]) {
+        groups[trainNo] = {
+          train_number: trainNo,
+          train_name: trainName,
+          departure_time: departureTime,
+          best_classification: rec.classification,
+          best_score: rec.score,
+          options: []
+        };
+      }
+
+      groups[trainNo].options.push(rec);
+
+      const currentRank = getClassRank(rec.classification);
+      const bestRank = getClassRank(groups[trainNo].best_classification);
+      if (currentRank > bestRank) {
+        groups[trainNo].best_classification = rec.classification;
+        groups[trainNo].best_score = rec.score;
+      }
+    });
+
+    Object.values(groups).forEach(g => {
+      g.options.sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return a.gap_duration_minutes - b.gap_duration_minutes;
+      });
+    });
+
+    const groupsArray = Object.values(groups);
+    if (departureSort === 'dep_asc') {
+      groupsArray.sort((a, b) => parseTimeToMinutes(a.departure_time) - parseTimeToMinutes(b.departure_time));
+    } else if (departureSort === 'dep_desc') {
+      groupsArray.sort((a, b) => parseTimeToMinutes(b.departure_time) - parseTimeToMinutes(a.departure_time));
+    } else {
+      groupsArray.sort((a, b) => b.best_score - a.best_score);
+    }
+
+    return groupsArray;
+  }, [results, departureSort]);
 
   return (
     <div className="container">
@@ -444,64 +523,215 @@ export default function App() {
                     </div>
                   ) : (
                     <div>
-                      {/* Summary Table */}
+                      {/* Sort Selector and Grouped Table */}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
+                        <div style={{ fontSize: '0.95rem', color: 'var(--text-secondary)' }}>
+                          Showing **{groupedTrains.length}** trains with seat connections
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <label style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Sort By:</label>
+                          <select
+                            value={departureSort}
+                            onChange={(e) => {
+                              setDepartureSort(e.target.value as any);
+                              setCurrentPage(1);
+                            }}
+                            style={{
+                              background: 'rgba(31, 41, 55, 0.65)',
+                              border: '1px solid var(--card-border)',
+                              color: 'var(--text-primary)',
+                              borderRadius: '8px',
+                              padding: '0.4rem 0.8rem',
+                              fontSize: '0.9rem',
+                              outline: 'none',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <option value="default">Best Match (Default)</option>
+                            <option value="dep_asc">Departure Time (Earliest First)</option>
+                            <option value="dep_desc">Departure Time (Latest First)</option>
+                          </select>
+                        </div>
+                      </div>
+
                       <div className="table-wrapper" style={{ marginBottom: 0 }}>
-                        <table>
+                        <table style={{ borderCollapse: 'separate', borderSpacing: '0 8px' }}>
                           <thead>
                             <tr>
-                              <th>#</th>
-                              <th>Service</th>
-                              <th>Primary Segment</th>
-                              <th>Secondary Segment</th>
-                              <th>Layover Info</th>
-                              <th>Intervals</th>
-                              <th>Available Seats</th>
-                              <th>Feasibility</th>
+                              <th style={{ background: 'transparent', borderBottom: 'none', width: '60px' }}>#</th>
+                              <th style={{ background: 'transparent', borderBottom: 'none' }}>Train Service</th>
+                              <th style={{ background: 'transparent', borderBottom: 'none' }}>Departure</th>
+                              <th style={{ background: 'transparent', borderBottom: 'none' }}>Highest Feasibility</th>
+                              <th style={{ background: 'transparent', borderBottom: 'none' }}>Seat Options</th>
+                              <th style={{ background: 'transparent', borderBottom: 'none', textAlign: 'right' }}>Action</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {results.recommendations.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map((rec, idx) => {
+                            {groupedTrains.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map((group, idx) => {
                               const globalIndex = (currentPage - 1) * itemsPerPage + idx;
+                              const isExpanded = expandedTrainNo === group.train_number;
                               return (
-                                <tr
-                                  key={globalIndex}
-                                  className={`clickable-row ${selectedConnectionIndex === globalIndex ? 'selected-row' : ''}`}
-                                  onClick={() => setSelectedConnectionIndex(globalIndex)}
-                                >
-                                  <td>{globalIndex + 1}</td>
-                                  <td>
-                                    <div style={{ fontWeight: 600 }}>{rec.train_number}</div>
-                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                                      {results.trains[rec.train_number]?.train_name || 'SF EXP'}
-                                    </div>
-                                  </td>
-                                  <td>
-                                    {rec.segment_1.from} → {rec.segment_1.to}
-                                    <span style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.8rem', color: 'var(--primary)', marginLeft: '0.35rem' }}>
-                                      ({rec.segment_1.class})
-                                    </span>
-                                  </td>
-                                  <td>
-                                    {rec.segment_2 ? (
-                                      <>
-                                        {rec.segment_2.from} → {rec.segment_2.to}
-                                        <span style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.8rem', color: 'var(--primary)', marginLeft: '0.35rem' }}>
-                                          ({rec.segment_2.class})
-                                        </span>
-                                      </>
-                                    ) : (
-                                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Direct Transit</span>
-                                    )}
-                                  </td>
-                                  <td>{rec.gap_duration_minutes} min</td>
-                                  <td>{rec.intermediate_station_count} stops</td>
-                                  <td>{rec.segment_2 ? `${rec.segment_1.vacancy} + ${rec.segment_2.vacancy}` : `${rec.segment_1.vacancy}`}</td>
-                                  <td>
-                                    <span className={getBadgeClass(rec.classification)}>
-                                      {rec.classification}
-                                    </span>
-                                  </td>
-                                </tr>
+                                <React.Fragment key={group.train_number}>
+                                  {/* Main Train Row */}
+                                  <tr
+                                    className={`clickable-row ${isExpanded ? 'selected-row' : ''}`}
+                                    onClick={() => setExpandedTrainNo(isExpanded ? null : group.train_number)}
+                                    style={{
+                                      background: 'var(--card-bg)',
+                                      cursor: 'pointer',
+                                      transition: 'all 0.2s ease',
+                                    }}
+                                  >
+                                    <td style={{ fontWeight: 600, borderBottom: 'none', borderTopLeftRadius: '12px', borderBottomLeftRadius: '12px' }}>
+                                      {globalIndex + 1}
+                                    </td>
+                                    <td style={{ borderBottom: 'none' }}>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                                        <span style={{ fontSize: '1.2rem' }}>🚄</span>
+                                        <div>
+                                          <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '1rem' }}>{group.train_number}</div>
+                                          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{group.train_name}</div>
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td style={{ borderBottom: 'none', fontWeight: 600, color: 'var(--primary)' }}>
+                                      🕒 {group.departure_time}
+                                    </td>
+                                    <td style={{ borderBottom: 'none' }}>
+                                      <span className={getBadgeClass(group.best_classification)}>
+                                        {group.best_classification}
+                                      </span>
+                                    </td>
+                                    <td style={{ borderBottom: 'none', color: 'var(--text-secondary)' }}>
+                                      <strong>{group.options.length}</strong> combinations available
+                                    </td>
+                                    <td style={{ borderBottom: 'none', textAlign: 'right', borderTopRightRadius: '12px', borderBottomRightRadius: '12px', paddingRight: '1.5rem' }}>
+                                      <button
+                                        style={{
+                                          background: 'transparent',
+                                          border: 'none',
+                                          color: 'var(--text-secondary)',
+                                          fontSize: '1rem',
+                                          cursor: 'pointer',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '0.25rem',
+                                          fontWeight: 600
+                                        }}
+                                      >
+                                        {isExpanded ? 'Hide Options ▴' : 'Show Options ▾'}
+                                      </button>
+                                    </td>
+                                  </tr>
+
+                                  {/* Expanded Section */}
+                                  {isExpanded && (
+                                    <tr>
+                                      <td colSpan={6} style={{ padding: '0.75rem 1.5rem 1.5rem 1.5rem', background: 'rgba(99, 102, 241, 0.02)', borderBottom: 'none' }}>
+                                        <div 
+                                          style={{
+                                            background: 'rgba(0, 0, 0, 0.2)',
+                                            borderRadius: '12px',
+                                            padding: '1.25rem',
+                                            border: '1px solid rgba(255, 255, 255, 0.05)',
+                                            boxShadow: 'inset 0 2px 10px rgba(0, 0, 0, 0.5)'
+                                          }}
+                                        >
+                                          <h5 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', marginBottom: '0.75rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                            <span>💺</span> Available Seat Combinations for Train {group.train_number}
+                                          </h5>
+                                          
+                                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                                            {group.options.map((opt, optIdx) => {
+                                              const hasTwoSegments = opt.segment_2 !== null;
+                                              return (
+                                                <div 
+                                                  key={optIdx} 
+                                                  style={{ 
+                                                    background: 'rgba(17, 24, 39, 0.6)', 
+                                                    borderRadius: '8px', 
+                                                    padding: '0.9rem 1.2rem', 
+                                                    border: '1px solid rgba(255, 255, 255, 0.03)',
+                                                    display: 'flex', 
+                                                    justifyContent: 'space-between', 
+                                                    alignItems: 'center',
+                                                    flexWrap: 'wrap',
+                                                    gap: '1rem',
+                                                    transition: 'border-color 0.2s ease, transform 0.2s ease',
+                                                  }}
+                                                  className="seat-option-card"
+                                                >
+                                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', flex: 1, minWidth: '250px' }}>
+                                                    {/* Segments Display */}
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                                      <span style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+                                                        {opt.segment_1.from} → {opt.segment_1.to}
+                                                      </span>
+                                                      <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                                                        ({opt.segment_1.class} | Coach {opt.segment_1.coach})
+                                                      </span>
+                                                      
+                                                      {hasTwoSegments && (
+                                                        <>
+                                                          <span style={{ color: 'var(--primary)' }}>➔</span>
+                                                          <span style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+                                                            {opt.segment_2!.from} → {opt.segment_2!.to}
+                                                          </span>
+                                                          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                                                            ({opt.segment_2!.class} | Coach {opt.segment_2!.coach})
+                                                          </span>
+                                                        </>
+                                                      )}
+                                                    </div>
+
+                                                    {/* Layover and stop details */}
+                                                    <div style={{ display: 'flex', gap: '1rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                                                      {hasTwoSegments ? (
+                                                        <>
+                                                          <span>🔄 Switch Seats: <strong>{opt.gap_duration_minutes} min</strong> gap</span>
+                                                          <span>•</span>
+                                                          <span>🚉 <strong>{opt.intermediate_station_count} stops</strong> between switch</span>
+                                                        </>
+                                                      ) : (
+                                                        <span style={{ color: '#10b981', fontWeight: 550 }}>✓ Direct Transit (No switches needed)</span>
+                                                      )}
+                                                    </div>
+                                                  </div>
+
+                                                  {/* Vacancy and Action */}
+                                                  <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+                                                    <div style={{ textAlign: 'right' }}>
+                                                      <span className={getBadgeClass(opt.classification)} style={{ marginRight: '0.5rem' }}>
+                                                        {opt.classification}
+                                                      </span>
+                                                      <span style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: 600 }}>
+                                                        💺 {hasTwoSegments ? `${opt.segment_1.vacancy} + ${opt.segment_2!.vacancy}` : `${opt.segment_1.vacancy}`} Seats
+                                                      </span>
+                                                    </div>
+
+                                                    <button
+                                                      className="btn-primary"
+                                                      onClick={() => setSelectedConnection(opt)}
+                                                      style={{
+                                                        width: 'auto',
+                                                        padding: '0.45rem 1rem',
+                                                        fontSize: '0.85rem',
+                                                        borderRadius: '6px',
+                                                        boxShadow: 'none'
+                                                      }}
+                                                    >
+                                                      View Timeline
+                                                    </button>
+                                                  </div>
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
+                                </React.Fragment>
                               )
                             })}
                           </tbody>
@@ -509,7 +739,7 @@ export default function App() {
                       </div>
 
                       {/* Pagination Controls */}
-                      {results.recommendations.length > 0 && (
+                      {groupedTrains.length > 0 && (
                         <div className="pagination">
                           <button 
                             className="pagination-btn"
@@ -520,7 +750,7 @@ export default function App() {
                           </button>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                             <span className="pagination-info">
-                              Showing {Math.min((currentPage - 1) * itemsPerPage + 1, results.recommendations.length)} to {Math.min(currentPage * itemsPerPage, results.recommendations.length)} of {results.recommendations.length} results
+                              Showing {Math.min((currentPage - 1) * itemsPerPage + 1, groupedTrains.length)} to {Math.min(currentPage * itemsPerPage, groupedTrains.length)} of {groupedTrains.length} trains
                             </span>
                             <select 
                               value={itemsPerPage} 
@@ -534,8 +764,8 @@ export default function App() {
                           </div>
                           <button 
                             className="pagination-btn"
-                            disabled={currentPage === Math.ceil(results.recommendations.length / itemsPerPage) || results.recommendations.length === 0} 
-                            onClick={() => setCurrentPage(p => Math.min(Math.ceil(results.recommendations.length / itemsPerPage), p + 1))}
+                            disabled={currentPage === Math.ceil(groupedTrains.length / itemsPerPage) || groupedTrains.length === 0} 
+                            onClick={() => setCurrentPage(p => Math.min(Math.ceil(groupedTrains.length / itemsPerPage), p + 1))}
                           >
                             Next &raquo;
                           </button>
@@ -543,8 +773,8 @@ export default function App() {
                       )}
 
                       {/* Frosted Glass Overlay Detail Modal Popup */}
-                      {selectedConnectionIndex !== null && results.recommendations[selectedConnectionIndex] && (() => {
-                        const rec = results.recommendations[selectedConnectionIndex];
+                      {selectedConnection !== null && (() => {
+                        const rec = selectedConnection;
                         const trainData = results.trains[rec.train_number];
                         const routeStr = trainData?.route.map(s => s.station_code).join(' → ') || '';
 
@@ -555,7 +785,7 @@ export default function App() {
                         return (
                           <div 
                             className="modal-overlay" 
-                            onClick={() => setSelectedConnectionIndex(null)}
+                            onClick={() => setSelectedConnection(null)}
                           >
                             <div 
                               className="modal-card card timeline-card" 
@@ -569,7 +799,7 @@ export default function App() {
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                                   <span className={getBadgeClass(rec.classification)}>{rec.classification}</span>
                                   <button 
-                                    onClick={() => setSelectedConnectionIndex(null)}
+                                    onClick={() => setSelectedConnection(null)}
                                     style={{
                                       background: 'transparent',
                                       border: 'none',
@@ -666,7 +896,7 @@ export default function App() {
                                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                                   <button
                                     onClick={async () => {
-                                      setSelectedConnectionIndex(null);
+                                      setSelectedConnection(null);
                                       setMainTab('quotaFinder');
                                       setQuotaBoarding(boarding);
                                       setQuotaDestination(destination);
